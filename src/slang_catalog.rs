@@ -127,7 +127,36 @@ fn walk_slang_node(
                 }
             }
         }
-        "GenerateBlock" | "GenerateBlockArray" => {
+        "GenerateBlockArray" => {
+            let base_scope = if name.is_empty() {
+                current_scope.to_string()
+            } else if current_scope.is_empty() {
+                name.to_string()
+            } else {
+                format!("{current_scope}.{name}")
+            };
+            if let Some(members) = obj.get("members").and_then(|v| v.as_array()) {
+                let mut block_idx: usize = 0;
+                for m in members {
+                    if m.get("kind").and_then(|v| v.as_str()) == Some("GenerateBlock") {
+                        if m.get("isUninstantiated").and_then(|v| v.as_bool()) == Some(true) {
+                            continue;
+                        }
+                        let elem_scope = format!("{base_scope}[{block_idx}]");
+                        block_idx += 1;
+                        if let Some(sub) = m.get("members").and_then(|v| v.as_array()) {
+                            for sm in sub {
+                                walk_slang_node(sm, &elem_scope, body_by_addr, out);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        "GenerateBlock" => {
+            if obj.get("isUninstantiated").and_then(|v| v.as_bool()) == Some(true) {
+                return;
+            }
             let next_scope = if name.is_empty() {
                 current_scope.to_string()
             } else if current_scope.is_empty() {
@@ -138,11 +167,6 @@ fn walk_slang_node(
             if let Some(members) = obj.get("members").and_then(|v| v.as_array()) {
                 for m in members {
                     walk_slang_node(m, &next_scope, body_by_addr, out);
-                }
-            }
-            if let Some(entries) = obj.get("entries").and_then(|v| v.as_array()) {
-                for e in entries {
-                    walk_slang_node(e, &next_scope, body_by_addr, out);
                 }
             }
         }
@@ -284,17 +308,25 @@ pub fn build_signal_catalog(
             let slang_hit = slang_map
                 .get(&norm_full)
                 .or_else(|| {
-                    // Strip bit-select / unpacked-array suffix like "foo.[0]" or "foo[31:0]"
+                    // Strip trailing bit-select / unpacked-array suffix like "foo.[0]" or "foo[31:0]"
                     norm_full
-                        .split_once('[')
+                        .rsplit_once('[')
                         .map(|(base, _)| base.trim_end_matches('.'))
                         .and_then(|base| slang_map.get(base))
                 })
                 .or_else(|| {
-                    // Strip Verilator --trace-structs member suffix (e.g. "pkt.valid" -> "pkt")
-                    norm_full
-                        .rsplit_once('.')
-                        .and_then(|(parent, _)| slang_map.get(parent))
+                    // Walk up nested Verilator --trace-structs fields (e.g. "a.b.c.field" -> "a")
+                    let mut cur = norm_full.as_str();
+                    for _ in 0..4 {
+                        let Some((parent, _)) = cur.rsplit_once('.') else {
+                            break;
+                        };
+                        if let Some(hit) = slang_map.get(parent) {
+                            return Some(hit);
+                        }
+                        cur = parent;
+                    }
+                    None
                 });
 
             let (matched, mod_path, sig_name, rtl_file, rtl_line) = match slang_hit {

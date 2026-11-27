@@ -1,6 +1,7 @@
 /target
 /fixtures/picorv32
 /fixtures/veer-eh1
+/fixtures/redmule
 /out
 /traces
 /.duckdb

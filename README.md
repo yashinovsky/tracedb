@@ -36,6 +36,18 @@ See Section 7 of [benchmark_report.md](benchmark_report.md) and [veer_benchmark_
 | **Parquet `Zstd`+`DELTA` (`e=10k`)** | **`185.4 MB`** | **`1.14×`** | **`0 s`** | `6.0 ms` | `24.0 ms` | `1.0 ms` | `6.0 ms` |
 | **Parquet `Zstd`+`DELTA` (`e=50k`)** | **`167.7 MB`** | **`1.03×`** | **`0 s`** | `13.0 ms` | `18.0 ms` | `1.0 ms` | `13.0 ms` |
 
+## AI Accelerator Scaling (`PULP RedMulE` FP16 GEMM: `46,738` Signals, `2,103` Modules, `326.6M` Events)
+
+See Section 8–9 of [benchmark_report.md](benchmark_report.md) and [redmule_benchmark_results.json](redmule_benchmark_results.json).
+
+| Engine (`RedMulE_50k`, `50k` cycles, 64 FP16 FMA PEs) | Disk Size | Ratio vs. `FST` | Cold Load | `Q1` Single `ASOF` (Warm) | `Q2` PE FMA `ASOF` (`~60` sigs) | `Q3` Full-NPU `first_X` (`46.7k` sigs) | `Q4` TCDM `ASOF JOIN` |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **Raw `FST` (`wellen` Rust)** | `433.9 MB` | `1.00×` | **`26.27 s`** | `0.0001 ms` *(+26.3 s)* | `0.02 ms` *(+26.3 s)* | **`2,892.6 ms`** *(+26.3 s)* | `0.02 ms` *(+26.3 s)* |
+| **Vortex Compact (`e=2k`)** | **`504.2 MB`** | **`1.16×`** | **`0 s`** | **`5.0 ms`** | **`10.0 ms`** | **`1.0 ms`** | **`5.0 ms`** |
+| **Vortex Compact (`e=5k`)** | **`489.3 MB`** | **`1.13×`** | **`0 s`** | **`8.0 ms`** | **`11.0 ms`** | **`1.0 ms`** | **`7.0 ms`** |
+| **Parquet `Zstd`+`DELTA` (`e=2k`)** | `514.1 MB` | `1.18×` | **`0 s`** | `7.0 ms` | `11.0 ms` | `1.0 ms` | `6.0 ms` |
+| **Parquet `Zstd`+`DELTA` (`e=5k`)** | `480.9 MB` | `1.11×` | **`0 s`** | `14.0 ms` | `17.0 ms` | `1.0 ms` | `12.0 ms` |
+
 ## Quick Start
 
 ### 1. Prerequisites

@@ -1,0 +1,378 @@
+{
+  "target": "PULP RedMulE (8x8 = 64 FP16 FMA PEs, 288b TCDM, 32x32x32 GEMM)",
+  "schema_version": "v2_dt_u32",
+  "workloads": {
+    "RedMulE_10k": {
+      "cycles": 10000,
+      "fst_bytes": 88613297,
+      "vcd_bytes": 959618618,
+      "variants": {
+        "vortex_compact_e2k": {
+          "format": "vortex",
+          "compression": "compact",
+          "epoch_cycles": 2000,
+          "num_epochs": 5,
+          "total_signals": 46738,
+          "match_ratio": 0.9834,
+          "total_events": 65140973,
+          "bytes": 100837606,
+          "t0_overhead_pct": 0.19,
+          "ratio_vs_fst": 1.14,
+          "ratio_vs_vcd": 0.1051,
+          "ingest_ms": 11763,
+          "queries": {
+            "q1_asof_single": {
+              "cold_ms": 9.0,
+              "warm_median_ms": 5.0,
+              "warm_p95_ms": 6.0
+            },
+            "q2_asof_pe_fma_module": {
+              "cold_ms": 10.0,
+              "warm_median_ms": 9.0,
+              "warm_p95_ms": 10.0
+            },
+            "q3_first_x": {
+              "cold_ms": 2.0,
+              "warm_median_ms": 1.0,
+              "warm_p95_ms": 1.0
+            },
+            "q4_tcdm_pending_asof_join": {
+              "cold_ms": 6.0,
+              "warm_median_ms": 5.0,
+              "warm_p95_ms": 6.0
+            }
+          }
+        },
+        "vortex_compact_e5k": {
+          "format": "vortex",
+          "compression": "compact",
+          "epoch_cycles": 5000,
+          "num_epochs": 2,
+          "total_signals": 46738,
+          "match_ratio": 0.9834,
+          "total_events": 65140973,
+          "bytes": 97018014,
+          "t0_overhead_pct": 0.06,
+          "ratio_vs_fst": 1.09,
+          "ratio_vs_vcd": 0.1011,
+          "ingest_ms": 11579,
+          "queries": {
+            "q1_asof_single": {
+              "cold_ms": 10.0,
+              "warm_median_ms": 7.0,
+              "warm_p95_ms": 7.0
+            },
+            "q2_asof_pe_fma_module": {
+              "cold_ms": 15.0,
+              "warm_median_ms": 12.0,
+              "warm_p95_ms": 31.0
+            },
+            "q3_first_x": {
+              "cold_ms": 2.0,
+              "warm_median_ms": 2.0,
+              "warm_p95_ms": 2.0
+            },
+            "q4_tcdm_pending_asof_join": {
+              "cold_ms": 14.0,
+              "warm_median_ms": 5.0,
+              "warm_p95_ms": 6.0
+            }
+          }
+        },
+        "vortex_default_e2k": {
+          "format": "vortex",
+          "compression": "default",
+          "epoch_cycles": 2000,
+          "num_epochs": 5,
+          "total_signals": 46738,
+          "match_ratio": 0.9834,
+          "total_events": 65140973,
+          "bytes": 268250194,
+          "t0_overhead_pct": 0.17,
+          "ratio_vs_fst": 3.03,
+          "ratio_vs_vcd": 0.2795,
+          "ingest_ms": 11353,
+          "queries": {
+            "q1_asof_single": {
+              "cold_ms": 10.0,
+              "warm_median_ms": 6.0,
+              "warm_p95_ms": 7.0
+            },
+            "q2_asof_pe_fma_module": {
+              "cold_ms": 10.0,
+              "warm_median_ms": 8.0,
+              "warm_p95_ms": 8.0
+            },
+            "q3_first_x": {
+              "cold_ms": 2.0,
+              "warm_median_ms": 1.0,
+              "warm_p95_ms": 1.0
+            },
+            "q4_tcdm_pending_asof_join": {
+              "cold_ms": 4.0,
+              "warm_median_ms": 4.0,
+              "warm_p95_ms": 4.0
+            }
+          }
+        },
+        "parquet_e2k": {
+          "format": "parquet",
+          "compression": "compact",
+          "epoch_cycles": 2000,
+          "num_epochs": 5,
+          "total_signals": 46738,
+          "match_ratio": 0.9834,
+          "total_events": 65140973,
+          "bytes": 103608823,
+          "t0_overhead_pct": 1.17,
+          "ratio_vs_fst": 1.17,
+          "ratio_vs_vcd": 0.108,
+          "ingest_ms": 12691,
+          "queries": {
+            "q1_asof_single": {
+              "cold_ms": 8.0,
+              "warm_median_ms": 7.0,
+              "warm_p95_ms": 9.0
+            },
+            "q2_asof_pe_fma_module": {
+              "cold_ms": 13.0,
+              "warm_median_ms": 9.0,
+              "warm_p95_ms": 11.0
+            },
+            "q3_first_x": {
+              "cold_ms": 1.0,
+              "warm_median_ms": 1.0,
+              "warm_p95_ms": 1.0
+            },
+            "q4_tcdm_pending_asof_join": {
+              "cold_ms": 6.0,
+              "warm_median_ms": 6.0,
+              "warm_p95_ms": 6.0
+            }
+          }
+        },
+        "parquet_e5k": {
+          "format": "parquet",
+          "compression": "compact",
+          "epoch_cycles": 5000,
+          "num_epochs": 2,
+          "total_signals": 46738,
+          "match_ratio": 0.9834,
+          "total_events": 65140973,
+          "bytes": 97207780,
+          "t0_overhead_pct": 0.46,
+          "ratio_vs_fst": 1.1,
+          "ratio_vs_vcd": 0.1013,
+          "ingest_ms": 12649,
+          "queries": {
+            "q1_asof_single": {
+              "cold_ms": 14.0,
+              "warm_median_ms": 13.0,
+              "warm_p95_ms": 14.0
+            },
+            "q2_asof_pe_fma_module": {
+              "cold_ms": 30.0,
+              "warm_median_ms": 25.0,
+              "warm_p95_ms": 26.0
+            },
+            "q3_first_x": {
+              "cold_ms": 2.0,
+              "warm_median_ms": 1.0,
+              "warm_p95_ms": 1.0
+            },
+            "q4_tcdm_pending_asof_join": {
+              "cold_ms": 11.0,
+              "warm_median_ms": 13.0,
+              "warm_p95_ms": 14.0
+            }
+          }
+        }
+      },
+      "wellen_fst": {
+        "waveform": "/Users/benny/experiments/eda/tracedb-stage1/traces/redmule_10k.fst",
+        "open_and_load_all_ms": 4923.997542,
+        "q1_asof_single_ms": 0.0004667,
+        "q2_asof_module_ms": 0.0184084,
+        "q3_first_x_ms": 596.292084,
+        "q3_first_x_time": null,
+        "q3_first_x_signal": null,
+        "q4_stall_count": 45,
+        "q4_stall_ms": 0.01525
+      },
+      "wellen_vcd": {
+        "waveform": "/Users/benny/experiments/eda/tracedb-stage1/traces/redmule_10k.vcd",
+        "open_and_load_all_ms": 1491.42675,
+        "q1_asof_single_ms": 0.0005833500000000001,
+        "q2_asof_module_ms": 0.0213334,
+        "q3_first_x_ms": 604.640791,
+        "q3_first_x_time": null,
+        "q3_first_x_signal": null,
+        "q4_stall_count": 45,
+        "q4_stall_ms": 0.008083
+      }
+    },
+    "RedMulE_50k": {
+      "cycles": 50000,
+      "fst_bytes": 433878459,
+      "vcd_bytes": null,
+      "variants": {
+        "vortex_compact_e2k": {
+          "format": "vortex",
+          "compression": "compact",
+          "epoch_cycles": 2000,
+          "num_epochs": 25,
+          "total_signals": 46738,
+          "match_ratio": 0.9834,
+          "total_events": 326644958,
+          "bytes": 504242066,
+          "t0_overhead_pct": 0.2,
+          "ratio_vs_fst": 1.16,
+          "ratio_vs_vcd": null,
+          "ingest_ms": 123501,
+          "queries": {
+            "q1_asof_single": {
+              "cold_ms": 17.0,
+              "warm_median_ms": 5.0,
+              "warm_p95_ms": 6.0
+            },
+            "q2_asof_pe_fma_module": {
+              "cold_ms": 15.0,
+              "warm_median_ms": 10.0,
+              "warm_p95_ms": 11.0
+            },
+            "q3_first_x": {
+              "cold_ms": 2.0,
+              "warm_median_ms": 1.0,
+              "warm_p95_ms": 2.0
+            },
+            "q4_tcdm_pending_asof_join": {
+              "cold_ms": 9.0,
+              "warm_median_ms": 5.0,
+              "warm_p95_ms": 6.0
+            }
+          }
+        },
+        "vortex_compact_e5k": {
+          "format": "vortex",
+          "compression": "compact",
+          "epoch_cycles": 5000,
+          "num_epochs": 10,
+          "total_signals": 46738,
+          "match_ratio": 0.9834,
+          "total_events": 326644958,
+          "bytes": 489318042,
+          "t0_overhead_pct": 0.08,
+          "ratio_vs_fst": 1.13,
+          "ratio_vs_vcd": null,
+          "ingest_ms": 119425,
+          "queries": {
+            "q1_asof_single": {
+              "cold_ms": 19.0,
+              "warm_median_ms": 8.0,
+              "warm_p95_ms": 8.0
+            },
+            "q2_asof_pe_fma_module": {
+              "cold_ms": 15.0,
+              "warm_median_ms": 11.0,
+              "warm_p95_ms": 12.0
+            },
+            "q3_first_x": {
+              "cold_ms": 2.0,
+              "warm_median_ms": 1.0,
+              "warm_p95_ms": 1.0
+            },
+            "q4_tcdm_pending_asof_join": {
+              "cold_ms": 11.0,
+              "warm_median_ms": 7.0,
+              "warm_p95_ms": 7.0
+            }
+          }
+        },
+        "parquet_e2k": {
+          "format": "parquet",
+          "compression": "compact",
+          "epoch_cycles": 2000,
+          "num_epochs": 25,
+          "total_signals": 46738,
+          "match_ratio": 0.9834,
+          "total_events": 326644958,
+          "bytes": 514099763,
+          "t0_overhead_pct": 1.18,
+          "ratio_vs_fst": 1.18,
+          "ratio_vs_vcd": null,
+          "ingest_ms": 109545,
+          "queries": {
+            "q1_asof_single": {
+              "cold_ms": 14.0,
+              "warm_median_ms": 7.0,
+              "warm_p95_ms": 8.0
+            },
+            "q2_asof_pe_fma_module": {
+              "cold_ms": 15.0,
+              "warm_median_ms": 11.0,
+              "warm_p95_ms": 12.0
+            },
+            "q3_first_x": {
+              "cold_ms": 1.0,
+              "warm_median_ms": 1.0,
+              "warm_p95_ms": 1.0
+            },
+            "q4_tcdm_pending_asof_join": {
+              "cold_ms": 8.0,
+              "warm_median_ms": 6.0,
+              "warm_p95_ms": 6.0
+            }
+          }
+        },
+        "parquet_e5k": {
+          "format": "parquet",
+          "compression": "compact",
+          "epoch_cycles": 5000,
+          "num_epochs": 10,
+          "total_signals": 46738,
+          "match_ratio": 0.9834,
+          "total_events": 326644958,
+          "bytes": 480930839,
+          "t0_overhead_pct": 0.5,
+          "ratio_vs_fst": 1.11,
+          "ratio_vs_vcd": null,
+          "ingest_ms": 103931,
+          "queries": {
+            "q1_asof_single": {
+              "cold_ms": 20.0,
+              "warm_median_ms": 14.0,
+              "warm_p95_ms": 14.0
+            },
+            "q2_asof_pe_fma_module": {
+              "cold_ms": 21.0,
+              "warm_median_ms": 17.0,
+              "warm_p95_ms": 18.0
+            },
+            "q3_first_x": {
+              "cold_ms": 2.0,
+              "warm_median_ms": 1.0,
+              "warm_p95_ms": 1.0
+            },
+            "q4_tcdm_pending_asof_join": {
+              "cold_ms": 15.0,
+              "warm_median_ms": 12.0,
+              "warm_p95_ms": 13.0
+            }
+          }
+        }
+      },
+      "wellen_fst": {
+        "waveform": "/Users/benny/experiments/eda/tracedb-stage1/traces/redmule_50k.fst",
+        "open_and_load_all_ms": 26268.663624999997,
+        "q1_asof_single_ms": 0.00013335000000000002,
+        "q2_asof_module_ms": 0.0174832,
+        "q3_first_x_ms": 2892.566667,
+        "q3_first_x_time": null,
+        "q3_first_x_signal": null,
+        "q4_stall_count": 44,
+        "q4_stall_ms": 0.017667
+      },
+      "wellen_vcd": null
+    }
+  }
+}
