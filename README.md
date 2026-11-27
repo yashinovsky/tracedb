@@ -24,6 +24,18 @@ See full analysis and `v1 -> v2` disk ablation in [benchmark_report.md](benchmar
 | **Q3 `first_X` Detection (Warm)** | **4.0 ms** | **5.0 ms** | **4.0 ms** | `14,093.5 ms` | `434.1 ms` *(+23 s load)* |
 | **Q4 `mem_valid && !mem_ready` (`ASOF JOIN`)** | **5.0 ms** | **7.0 ms** | **3.0 ms** | `8.44 ms` | `14.67 ms` *(+23 s load)* |
 
+## Large-Core Scaling (`VeeR EH1` CoreMark: `10,147` Signals, `1,288` Modules, `255.8M` Events)
+
+See Section 7 of [benchmark_report.md](benchmark_report.md) and [veer_benchmark_results.json](veer_benchmark_results.json).
+
+| Engine (`VeeR_500k`, `500k` cycles) | Disk Size | Ratio vs. `FST` | Cold Load | `Q1` Single `ASOF` (Warm) | `Q2` Module `ASOF` (`248` sigs) | `Q3` Full-Core `first_X` (`10k` sigs) | `Q4` AXI4 `ASOF JOIN` |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **Raw `FST` (`wellen` Rust)** | `162.1 MB` | `1.00×` | **`16.33 s`** | `0.0006 ms` *(+16.3 s)* | `0.09 ms` *(+16.3 s)* | **`2,776.8 ms`** *(+16.3 s)* | `0.44 ms` *(+16.3 s)* |
+| **Vortex Compact (`e=10k`)** | `326.5 MB` | `2.01×` | **`0 s`** | **`4.0 ms`** | **`10.0 ms`** | **`1.0 ms`** | **`5.0 ms`** |
+| **Vortex Compact (`e=50k`)** | **`271.5 MB`** | **`1.67×`** | **`0 s`** | **`8.0 ms`** | **`12.0 ms`** | **`1.0 ms`** | **`8.0 ms`** |
+| **Parquet `Zstd`+`DELTA` (`e=10k`)** | **`185.4 MB`** | **`1.14×`** | **`0 s`** | `6.0 ms` | `24.0 ms` | `1.0 ms` | `6.0 ms` |
+| **Parquet `Zstd`+`DELTA` (`e=50k`)** | **`167.7 MB`** | **`1.03×`** | **`0 s`** | `13.0 ms` | `18.0 ms` | `1.0 ms` | `13.0 ms` |
+
 ## Quick Start
 
 ### 1. Prerequisites

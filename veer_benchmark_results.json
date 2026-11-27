@@ -1,0 +1,378 @@
+{
+  "target": "CHIPS Alliance VeeR EH1 (CoreMark)",
+  "schema_version": "v2_dt_u32",
+  "workloads": {
+    "VeeR_100k": {
+      "cycles": 100000,
+      "fst_bytes": 11043953,
+      "vcd_bytes": 473096653,
+      "variants": {
+        "vortex_compact_e10k": {
+          "format": "vortex",
+          "compression": "compact",
+          "epoch_cycles": 10000,
+          "num_epochs": 10,
+          "total_signals": 10147,
+          "match_ratio": 0.7033,
+          "total_events": 34573191,
+          "bytes": 45886200,
+          "t0_overhead_pct": 0.31,
+          "ratio_vs_fst": 4.15,
+          "ratio_vs_vcd": 0.097,
+          "ingest_ms": 6471,
+          "queries": {
+            "q1_asof_single": {
+              "cold_ms": 9.0,
+              "warm_median_ms": 4.0,
+              "warm_p95_ms": 4.0
+            },
+            "q2_asof_module": {
+              "cold_ms": 9.0,
+              "warm_median_ms": 7.0,
+              "warm_p95_ms": 7.0
+            },
+            "q3_first_x": {
+              "cold_ms": 2.0,
+              "warm_median_ms": 1.0,
+              "warm_p95_ms": 2.0
+            },
+            "q4_axi_stall_asof_join": {
+              "cold_ms": 6.0,
+              "warm_median_ms": 5.0,
+              "warm_p95_ms": 6.0
+            }
+          }
+        },
+        "vortex_compact_e50k": {
+          "format": "vortex",
+          "compression": "compact",
+          "epoch_cycles": 50000,
+          "num_epochs": 2,
+          "total_signals": 10147,
+          "match_ratio": 0.7033,
+          "total_events": 34573191,
+          "bytes": 37351351,
+          "t0_overhead_pct": 0.07,
+          "ratio_vs_fst": 3.38,
+          "ratio_vs_vcd": 0.079,
+          "ingest_ms": 6421,
+          "queries": {
+            "q1_asof_single": {
+              "cold_ms": 10.0,
+              "warm_median_ms": 6.0,
+              "warm_p95_ms": 6.0
+            },
+            "q2_asof_module": {
+              "cold_ms": 17.0,
+              "warm_median_ms": 15.0,
+              "warm_p95_ms": 16.0
+            },
+            "q3_first_x": {
+              "cold_ms": 2.0,
+              "warm_median_ms": 1.0,
+              "warm_p95_ms": 1.0
+            },
+            "q4_axi_stall_asof_join": {
+              "cold_ms": 7.0,
+              "warm_median_ms": 7.0,
+              "warm_p95_ms": 7.0
+            }
+          }
+        },
+        "vortex_default_e10k": {
+          "format": "vortex",
+          "compression": "default",
+          "epoch_cycles": 10000,
+          "num_epochs": 10,
+          "total_signals": 10147,
+          "match_ratio": 0.7033,
+          "total_events": 34573191,
+          "bytes": 138842140,
+          "t0_overhead_pct": 0.18,
+          "ratio_vs_fst": 12.57,
+          "ratio_vs_vcd": 0.2935,
+          "ingest_ms": 5958,
+          "queries": {
+            "q1_asof_single": {
+              "cold_ms": 7.0,
+              "warm_median_ms": 4.0,
+              "warm_p95_ms": 4.0
+            },
+            "q2_asof_module": {
+              "cold_ms": 8.0,
+              "warm_median_ms": 7.0,
+              "warm_p95_ms": 7.0
+            },
+            "q3_first_x": {
+              "cold_ms": 2.0,
+              "warm_median_ms": 1.0,
+              "warm_p95_ms": 1.0
+            },
+            "q4_axi_stall_asof_join": {
+              "cold_ms": 4.0,
+              "warm_median_ms": 4.0,
+              "warm_p95_ms": 5.0
+            }
+          }
+        },
+        "parquet_e10k": {
+          "format": "parquet",
+          "compression": "compact",
+          "epoch_cycles": 10000,
+          "num_epochs": 10,
+          "total_signals": 10147,
+          "match_ratio": 0.7033,
+          "total_events": 34573191,
+          "bytes": 18419537,
+          "t0_overhead_pct": 2.93,
+          "ratio_vs_fst": 1.67,
+          "ratio_vs_vcd": 0.0389,
+          "ingest_ms": 6297,
+          "queries": {
+            "q1_asof_single": {
+              "cold_ms": 6.0,
+              "warm_median_ms": 4.0,
+              "warm_p95_ms": 4.0
+            },
+            "q2_asof_module": {
+              "cold_ms": 11.0,
+              "warm_median_ms": 10.0,
+              "warm_p95_ms": 11.0
+            },
+            "q3_first_x": {
+              "cold_ms": 2.0,
+              "warm_median_ms": 1.0,
+              "warm_p95_ms": 1.0
+            },
+            "q4_axi_stall_asof_join": {
+              "cold_ms": 12.0,
+              "warm_median_ms": 11.0,
+              "warm_p95_ms": 11.0
+            }
+          }
+        },
+        "parquet_e50k": {
+          "format": "parquet",
+          "compression": "compact",
+          "epoch_cycles": 50000,
+          "num_epochs": 2,
+          "total_signals": 10147,
+          "match_ratio": 0.7033,
+          "total_events": 34573191,
+          "bytes": 16177047,
+          "t0_overhead_pct": 0.64,
+          "ratio_vs_fst": 1.46,
+          "ratio_vs_vcd": 0.0342,
+          "ingest_ms": 6653,
+          "queries": {
+            "q1_asof_single": {
+              "cold_ms": 11.0,
+              "warm_median_ms": 9.0,
+              "warm_p95_ms": 10.0
+            },
+            "q2_asof_module": {
+              "cold_ms": 70.0,
+              "warm_median_ms": 68.0,
+              "warm_p95_ms": 68.0
+            },
+            "q3_first_x": {
+              "cold_ms": 2.0,
+              "warm_median_ms": 1.0,
+              "warm_p95_ms": 1.0
+            },
+            "q4_axi_stall_asof_join": {
+              "cold_ms": 9.0,
+              "warm_median_ms": 9.0,
+              "warm_p95_ms": 10.0
+            }
+          }
+        }
+      },
+      "wellen_fst": {
+        "waveform": "/Users/benny/experiments/eda/tracedb-stage1/traces/veer_100k.fst",
+        "open_and_load_all_ms": 1898.437959,
+        "q1_asof_single_ms": 0.0001667,
+        "q2_asof_module_ms": 0.039575,
+        "q3_first_x_ms": 358.985083,
+        "q3_first_x_time": null,
+        "q3_first_x_signal": null,
+        "q4_stall_count": 0,
+        "q4_stall_ms": 0.138417
+      },
+      "wellen_vcd": {
+        "waveform": "/Users/benny/experiments/eda/tracedb-stage1/traces/veer_100k.vcd",
+        "open_and_load_all_ms": 650.407375,
+        "q1_asof_single_ms": 0.00021250000000000002,
+        "q2_asof_module_ms": 0.0432668,
+        "q3_first_x_ms": 365.435041,
+        "q3_first_x_time": null,
+        "q3_first_x_signal": null,
+        "q4_stall_count": 0,
+        "q4_stall_ms": 0.14595799999999998
+      }
+    },
+    "VeeR_500k": {
+      "cycles": 500000,
+      "fst_bytes": 162146850,
+      "vcd_bytes": null,
+      "variants": {
+        "vortex_compact_e10k": {
+          "format": "vortex",
+          "compression": "compact",
+          "epoch_cycles": 10000,
+          "num_epochs": 50,
+          "total_signals": 10147,
+          "match_ratio": 0.7033,
+          "total_events": 255831797,
+          "bytes": 326486235,
+          "t0_overhead_pct": 0.23,
+          "ratio_vs_fst": 2.01,
+          "ratio_vs_vcd": null,
+          "ingest_ms": 51336,
+          "queries": {
+            "q1_asof_single": {
+              "cold_ms": 16.0,
+              "warm_median_ms": 4.0,
+              "warm_p95_ms": 5.0
+            },
+            "q2_asof_module": {
+              "cold_ms": 14.0,
+              "warm_median_ms": 10.0,
+              "warm_p95_ms": 10.0
+            },
+            "q3_first_x": {
+              "cold_ms": 2.0,
+              "warm_median_ms": 1.0,
+              "warm_p95_ms": 1.0
+            },
+            "q4_axi_stall_asof_join": {
+              "cold_ms": 8.0,
+              "warm_median_ms": 5.0,
+              "warm_p95_ms": 5.0
+            }
+          }
+        },
+        "vortex_compact_e50k": {
+          "format": "vortex",
+          "compression": "compact",
+          "epoch_cycles": 50000,
+          "num_epochs": 10,
+          "total_signals": 10147,
+          "match_ratio": 0.7033,
+          "total_events": 255831797,
+          "bytes": 271540299,
+          "t0_overhead_pct": 0.05,
+          "ratio_vs_fst": 1.67,
+          "ratio_vs_vcd": null,
+          "ingest_ms": 51743,
+          "queries": {
+            "q1_asof_single": {
+              "cold_ms": 17.0,
+              "warm_median_ms": 8.0,
+              "warm_p95_ms": 8.0
+            },
+            "q2_asof_module": {
+              "cold_ms": 16.0,
+              "warm_median_ms": 12.0,
+              "warm_p95_ms": 13.0
+            },
+            "q3_first_x": {
+              "cold_ms": 2.0,
+              "warm_median_ms": 1.0,
+              "warm_p95_ms": 2.0
+            },
+            "q4_axi_stall_asof_join": {
+              "cold_ms": 11.0,
+              "warm_median_ms": 8.0,
+              "warm_p95_ms": 8.0
+            }
+          }
+        },
+        "parquet_e10k": {
+          "format": "parquet",
+          "compression": "compact",
+          "epoch_cycles": 10000,
+          "num_epochs": 50,
+          "total_signals": 10147,
+          "match_ratio": 0.7033,
+          "total_events": 255831797,
+          "bytes": 185423808,
+          "t0_overhead_pct": 1.47,
+          "ratio_vs_fst": 1.14,
+          "ratio_vs_vcd": null,
+          "ingest_ms": 48939,
+          "queries": {
+            "q1_asof_single": {
+              "cold_ms": 13.0,
+              "warm_median_ms": 6.0,
+              "warm_p95_ms": 6.0
+            },
+            "q2_asof_module": {
+              "cold_ms": 28.0,
+              "warm_median_ms": 24.0,
+              "warm_p95_ms": 24.0
+            },
+            "q3_first_x": {
+              "cold_ms": 2.0,
+              "warm_median_ms": 1.0,
+              "warm_p95_ms": 1.0
+            },
+            "q4_axi_stall_asof_join": {
+              "cold_ms": 7.0,
+              "warm_median_ms": 6.0,
+              "warm_p95_ms": 6.0
+            }
+          }
+        },
+        "parquet_e50k": {
+          "format": "parquet",
+          "compression": "compact",
+          "epoch_cycles": 50000,
+          "num_epochs": 10,
+          "total_signals": 10147,
+          "match_ratio": 0.7033,
+          "total_events": 255831797,
+          "bytes": 167699027,
+          "t0_overhead_pct": 0.32,
+          "ratio_vs_fst": 1.03,
+          "ratio_vs_vcd": null,
+          "ingest_ms": 48089,
+          "queries": {
+            "q1_asof_single": {
+              "cold_ms": 20.0,
+              "warm_median_ms": 13.0,
+              "warm_p95_ms": 14.0
+            },
+            "q2_asof_module": {
+              "cold_ms": 24.0,
+              "warm_median_ms": 18.0,
+              "warm_p95_ms": 19.0
+            },
+            "q3_first_x": {
+              "cold_ms": 2.0,
+              "warm_median_ms": 1.0,
+              "warm_p95_ms": 1.0
+            },
+            "q4_axi_stall_asof_join": {
+              "cold_ms": 15.0,
+              "warm_median_ms": 13.0,
+              "warm_p95_ms": 13.0
+            }
+          }
+        }
+      },
+      "wellen_fst": {
+        "waveform": "/Users/benny/experiments/eda/tracedb-stage1/traces/veer_500k.fst",
+        "open_and_load_all_ms": 16332.00825,
+        "q1_asof_single_ms": 0.0006479000000000001,
+        "q2_asof_module_ms": 0.08751679999999999,
+        "q3_first_x_ms": 2776.78525,
+        "q3_first_x_time": null,
+        "q3_first_x_signal": null,
+        "q4_stall_count": 0,
+        "q4_stall_ms": 0.435458
+      },
+      "wellen_vcd": null
+    }
+  }
+}

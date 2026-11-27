@@ -154,6 +154,7 @@ pub struct WellenBenchResult {
 }
 
 /// Run direct `wellen` FST/VCD baseline timings (load, Q1, Q2, Q3 first_X, Q4 stall scan).
+#[allow(clippy::too_many_arguments)]
 pub fn bench_wellen(
     waveform_path: &Path,
     slang_json_path: &Path,
@@ -161,20 +162,25 @@ pub fn bench_wellen(
     min_x_t: u64,
     q4_t_start: u64,
     q4_t_end: u64,
+    target_signal_name: &str,
+    q4_valid_name: &str,
+    q4_ready_name: &str,
 ) -> Result<WellenBenchResult> {
-    let t_open = Instant::now();
+    // Parse slang JSON outside wellen's load timer so FST/VCD isn't charged for AST JSON parsing.
     let slang_map = parse_slang_ast_json(slang_json_path)?;
+
+    let t_open = Instant::now();
     let mut wave = simple::read(waveform_path)?;
     let catalog = build_signal_catalog(wave.hierarchy(), &slang_map);
     let all_refs: Vec<_> = catalog.signals.iter().map(|s| s.wellen_ref).collect();
     wave.load_signals_multi_threaded(&all_refs);
     let open_and_load_all_ms = t_open.elapsed().as_secs_f64() * 1000.0;
 
-    // Pick target signal (reg_pc or fallback first signal) and target module (tb_bench.uut or module 1)
+    // Pick target signal and its owning module
     let target_sig = catalog
         .signals
         .iter()
-        .find(|s| s.signal_name == "reg_pc")
+        .find(|s| s.signal_name == target_signal_name || s.full_path == target_signal_name)
         .or_else(|| catalog.signals.first())
         .context("no signals in catalog")?;
     let target_mod = target_sig.module_id;
@@ -233,9 +239,15 @@ pub fn bench_wellen(
     }
     let q3_first_x_ms = t_q3.elapsed().as_secs_f64() * 1000.0;
 
-    // Q4: mem_valid == 1 && mem_ready == 0 in [q4_t_start, q4_t_end)
-    let sig_valid = catalog.signals.iter().find(|s| s.signal_name == "mem_valid");
-    let sig_ready = catalog.signals.iter().find(|s| s.signal_name == "mem_ready");
+    // Q4: q4_valid == 1 && q4_ready == 0 in [q4_t_start, q4_t_end)
+    let sig_valid = catalog
+        .signals
+        .iter()
+        .find(|s| s.signal_name == q4_valid_name || s.full_path == q4_valid_name);
+    let sig_ready = catalog
+        .signals
+        .iter()
+        .find(|s| s.signal_name == q4_ready_name || s.full_path == q4_ready_name);
     let t_q4 = Instant::now();
     let mut stall_count = 0u64;
     if let (Some(sv), Some(sr)) = (sig_valid, sig_ready)

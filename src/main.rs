@@ -87,6 +87,12 @@ enum Command {
         q4_t_start: u64,
         #[arg(long)]
         q4_t_end: u64,
+        #[arg(long, default_value = "reg_pc")]
+        target_signal: String,
+        #[arg(long, default_value = "mem_valid")]
+        q4_valid: String,
+        #[arg(long, default_value = "mem_ready")]
+        q4_ready: String,
     },
 }
 
@@ -143,8 +149,21 @@ async fn main() -> Result<()> {
             min_x_t,
             q4_t_start,
             q4_t_end,
+            target_signal,
+            q4_valid,
+            q4_ready,
         } => {
-            let res = bench_wellen(&waveform, &slang_json, target_t, min_x_t, q4_t_start, q4_t_end)?;
+            let res = bench_wellen(
+                &waveform,
+                &slang_json,
+                target_t,
+                min_x_t,
+                q4_t_start,
+                q4_t_end,
+                &target_signal,
+                &q4_valid,
+                &q4_ready,
+            )?;
             println!("{}", serde_json::to_string_pretty(&res)?);
         }
     }

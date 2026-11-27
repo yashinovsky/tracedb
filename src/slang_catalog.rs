@@ -10,6 +10,7 @@ use wellen::{Hierarchy, ScopeRef, SignalEncoding, SignalRef};
 #[derive(Debug, Clone)]
 pub struct SlangSignalInfo {
     pub module_path: String,
+    #[allow(dead_code)]
     pub signal_name: String,
     #[allow(dead_code)]
     pub bit_width: u16,
@@ -56,16 +57,49 @@ pub fn parse_slang_ast_json(path: &Path) -> Result<HashMap<String, SlangSignalIn
     let f = File::open(path).with_context(|| format!("opening slang JSON {}", path.display()))?;
     let root: Value =
         serde_json::from_reader(BufReader::new(f)).context("parsing slang AST JSON")?;
+
+    // Pass 1: Index all InstanceBody objects by `addr` because slang deduplicates
+    // identical parameterized module bodies as string refs like "4860068548232 rvdffs".
+    let mut body_by_addr: HashMap<u64, &Value> = HashMap::new();
+    collect_instance_bodies(&root, &mut body_by_addr);
+
+    // Pass 2: Walk hierarchy resolving both inline and deduplicated InstanceBody refs.
     let mut map = HashMap::new();
     if let Some(design) = root.get("design") {
-        walk_slang_node(design, "", &mut map);
+        walk_slang_node(design, "", &body_by_addr, &mut map);
     } else {
-        walk_slang_node(&root, "", &mut map);
+        walk_slang_node(&root, "", &body_by_addr, &mut map);
     }
     Ok(map)
 }
 
-fn walk_slang_node(node: &Value, current_scope: &str, out: &mut HashMap<String, SlangSignalInfo>) {
+fn collect_instance_bodies<'a>(node: &'a Value, bodies: &mut HashMap<u64, &'a Value>) {
+    match node {
+        Value::Object(obj) => {
+            if obj.get("kind").and_then(|v| v.as_str()) == Some("InstanceBody")
+                && let Some(addr) = obj.get("addr").and_then(|v| v.as_u64())
+            {
+                bodies.insert(addr, node);
+            }
+            for v in obj.values() {
+                collect_instance_bodies(v, bodies);
+            }
+        }
+        Value::Array(arr) => {
+            for item in arr {
+                collect_instance_bodies(item, bodies);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn walk_slang_node(
+    node: &Value,
+    current_scope: &str,
+    body_by_addr: &HashMap<u64, &Value>,
+    out: &mut HashMap<String, SlangSignalInfo>,
+) {
     let Some(obj) = node.as_object() else {
         return;
     };
@@ -82,7 +116,15 @@ fn walk_slang_node(node: &Value, current_scope: &str, out: &mut HashMap<String, 
                 format!("{current_scope}.{name}")
             };
             if let Some(body) = obj.get("body") {
-                walk_slang_node(body, &next_scope, out);
+                if body.is_object() {
+                    walk_slang_node(body, &next_scope, body_by_addr, out);
+                } else if let Some(ref_str) = body.as_str()
+                    && let Some(addr_str) = ref_str.split_whitespace().next()
+                    && let Ok(addr) = addr_str.parse::<u64>()
+                    && let Some(target_body) = body_by_addr.get(&addr)
+                {
+                    walk_slang_node(target_body, &next_scope, body_by_addr, out);
+                }
             }
         }
         "GenerateBlock" | "GenerateBlockArray" => {
@@ -95,12 +137,12 @@ fn walk_slang_node(node: &Value, current_scope: &str, out: &mut HashMap<String, 
             };
             if let Some(members) = obj.get("members").and_then(|v| v.as_array()) {
                 for m in members {
-                    walk_slang_node(m, &next_scope, out);
+                    walk_slang_node(m, &next_scope, body_by_addr, out);
                 }
             }
             if let Some(entries) = obj.get("entries").and_then(|v| v.as_array()) {
                 for e in entries {
-                    walk_slang_node(e, &next_scope, out);
+                    walk_slang_node(e, &next_scope, body_by_addr, out);
                 }
             }
         }
@@ -130,7 +172,7 @@ fn walk_slang_node(node: &Value, current_scope: &str, out: &mut HashMap<String, 
         _ => {
             if let Some(members) = obj.get("members").and_then(|v| v.as_array()) {
                 for m in members {
-                    walk_slang_node(m, current_scope, out);
+                    walk_slang_node(m, current_scope, body_by_addr, out);
                 }
             }
         }
@@ -239,21 +281,36 @@ pub fn build_signal_catalog(
             let norm_mod = normalize_path(&cur_path);
             let depth = norm_full.matches('.').count();
 
-            let slang_hit = slang_map.get(&norm_full).or_else(|| {
-                // Also try stripping bit-select suffix like "[31:0]" if present in VCD/FST var name
-                norm_full
-                    .split_once('[')
-                    .and_then(|(base, _)| slang_map.get(base))
-            });
+            let slang_hit = slang_map
+                .get(&norm_full)
+                .or_else(|| {
+                    // Strip bit-select / unpacked-array suffix like "foo.[0]" or "foo[31:0]"
+                    norm_full
+                        .split_once('[')
+                        .map(|(base, _)| base.trim_end_matches('.'))
+                        .and_then(|base| slang_map.get(base))
+                })
+                .or_else(|| {
+                    // Strip Verilator --trace-structs member suffix (e.g. "pkt.valid" -> "pkt")
+                    norm_full
+                        .rsplit_once('.')
+                        .and_then(|(parent, _)| slang_map.get(parent))
+                });
 
             let (matched, mod_path, sig_name, rtl_file, rtl_line) = match slang_hit {
-                Some(info) => (
-                    true,
-                    info.module_path.clone(),
-                    info.signal_name.clone(),
-                    info.rtl_file.clone(),
-                    info.rtl_line,
-                ),
+                Some(info) => {
+                    let unique_name = norm_full
+                        .strip_prefix(&format!("{}.", info.module_path))
+                        .unwrap_or(&var_name)
+                        .to_string();
+                    (
+                        true,
+                        info.module_path.clone(),
+                        unique_name,
+                        info.rtl_file.clone(),
+                        info.rtl_line,
+                    )
+                }
                 None => (false, norm_mod, var_name, None, None),
             };
 
