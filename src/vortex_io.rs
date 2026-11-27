@@ -8,7 +8,9 @@ use arrow::array::{
 use arrow::datatypes::{DataType, Field, Schema};
 use arrow::record_batch::RecordBatch;
 use vortex::arrow::ArrowSessionExt;
-use vortex::file::WriteOptionsSessionExt;
+use vortex::compressor::BtrBlocksCompressorBuilder;
+use vortex::file::{WriteOptionsSessionExt, WriteStrategyBuilder};
+use vortex::layout::LayoutStrategy;
 use vortex::session::VortexSession;
 
 use crate::slang_catalog::SignalCatalog;
@@ -19,6 +21,7 @@ pub struct ChunkIndexRow {
     pub epoch_id: u32,
     pub t_start: u64,
     pub t_end: u64,
+    pub tick_step: u64,
     pub event_count: u64,
     pub has_x: bool,
     pub has_z: bool,
@@ -47,6 +50,7 @@ pub fn chunk_index_schema() -> Arc<Schema> {
         Field::new("epoch_id", DataType::UInt32, false),
         Field::new("t_start", DataType::UInt64, false),
         Field::new("t_end", DataType::UInt64, false),
+        Field::new("tick_step", DataType::UInt64, false),
         Field::new("event_count", DataType::UInt64, false),
         Field::new("has_x", DataType::Boolean, false),
         Field::new("has_z", DataType::Boolean, false),
@@ -72,7 +76,7 @@ pub fn events_schema() -> Arc<Schema> {
     Arc::new(Schema::new(vec![
         Field::new("module_id", DataType::UInt16, false),
         Field::new("signal_id", DataType::UInt32, false),
-        Field::new("t", DataType::UInt64, false),
+        Field::new("dt", DataType::UInt32, false),
         Field::new("val_u64", DataType::UInt64, false),
         Field::new("xz_u64", DataType::UInt64, false),
         Field::new("val_bin", DataType::Binary, true),
@@ -126,6 +130,7 @@ pub fn chunk_index_to_batch(rows: &[ChunkIndexRow]) -> Result<RecordBatch> {
     let mut epoch_id = Vec::with_capacity(n);
     let mut t_start = Vec::with_capacity(n);
     let mut t_end = Vec::with_capacity(n);
+    let mut tick_step = Vec::with_capacity(n);
     let mut event_count = Vec::with_capacity(n);
     let mut has_x = Vec::with_capacity(n);
     let mut has_z = Vec::with_capacity(n);
@@ -138,6 +143,7 @@ pub fn chunk_index_to_batch(rows: &[ChunkIndexRow]) -> Result<RecordBatch> {
         epoch_id.push(r.epoch_id);
         t_start.push(r.t_start);
         t_end.push(r.t_end);
+        tick_step.push(r.tick_step);
         event_count.push(r.event_count);
         has_x.push(r.has_x);
         has_z.push(r.has_z);
@@ -153,6 +159,7 @@ pub fn chunk_index_to_batch(rows: &[ChunkIndexRow]) -> Result<RecordBatch> {
             Arc::new(UInt32Array::from(epoch_id)),
             Arc::new(UInt64Array::from(t_start)),
             Arc::new(UInt64Array::from(t_end)),
+            Arc::new(UInt64Array::from(tick_step)),
             Arc::new(UInt64Array::from(event_count)),
             Arc::new(BooleanArray::from(has_x)),
             Arc::new(BooleanArray::from(has_z)),
@@ -198,12 +205,12 @@ impl EventColumns {
         self.t.len()
     }
 
-    pub fn into_batch(self, schema: Arc<Schema>) -> Result<RecordBatch> {
+    pub fn into_t0_batch(self) -> Result<RecordBatch> {
         let val_bin_refs: Vec<Option<&[u8]>> =
             self.val_bin.iter().map(|o| o.as_deref()).collect();
         let xz_bin_refs: Vec<Option<&[u8]>> = self.xz_bin.iter().map(|o| o.as_deref()).collect();
         Ok(RecordBatch::try_new(
-            schema,
+            t0_snapshot_schema(),
             vec![
                 Arc::new(UInt16Array::from(self.module_id)),
                 Arc::new(UInt32Array::from(self.signal_id)),
@@ -215,10 +222,54 @@ impl EventColumns {
             ],
         )?)
     }
+
+    /// Encode epoch-local timestamps as `dt: UInt32 = (t - t_start) / tick_step`.
+    pub fn into_events_batch(self, t_start: u64, tick_step: u64) -> Result<RecordBatch> {
+        let mut dt_vec = Vec::with_capacity(self.t.len());
+        for t in self.t {
+            let delta = t
+                .checked_sub(t_start)
+                .context("event timestamp before epoch t_start")?;
+            debug_assert_eq!(delta % tick_step, 0, "timestamp not divisible by tick_step");
+            let q = delta / tick_step;
+            let dt = u32::try_from(q).with_context(|| {
+                format!(
+                    "epoch delta {q} exceeds u32::MAX (t_start={t_start}, tick_step={tick_step}); use smaller epoch_size"
+                )
+            })?;
+            dt_vec.push(dt);
+        }
+        let val_bin_refs: Vec<Option<&[u8]>> =
+            self.val_bin.iter().map(|o| o.as_deref()).collect();
+        let xz_bin_refs: Vec<Option<&[u8]>> = self.xz_bin.iter().map(|o| o.as_deref()).collect();
+        Ok(RecordBatch::try_new(
+            events_schema(),
+            vec![
+                Arc::new(UInt16Array::from(self.module_id)),
+                Arc::new(UInt32Array::from(self.signal_id)),
+                Arc::new(UInt32Array::from(dt_vec)),
+                Arc::new(UInt64Array::from(self.val_u64)),
+                Arc::new(UInt64Array::from(self.xz_u64)),
+                Arc::new(BinaryArray::from(val_bin_refs)),
+                Arc::new(BinaryArray::from(xz_bin_refs)),
+            ],
+        )?)
+    }
+}
+
+pub fn build_vortex_strategy(session: &VortexSession, compact: bool) -> Arc<dyn LayoutStrategy> {
+    let mut btr = BtrBlocksCompressorBuilder::from_session(session);
+    if compact {
+        btr = btr.with_compact();
+    }
+    WriteStrategyBuilder::from_session(session)
+        .with_btrblocks_builder(btr)
+        .build()
 }
 
 pub async fn write_vortex_batch(
     session: &VortexSession,
+    strategy: Arc<dyn LayoutStrategy>,
     batch: RecordBatch,
     path: &Path,
 ) -> Result<u64> {
@@ -235,6 +286,7 @@ pub async fn write_vortex_batch(
         .with_context(|| format!("creating {}", path.display()))?;
     let summary = session
         .write_options()
+        .with_strategy(strategy)
         .write(&mut file, arr.to_array_stream())
         .await
         .with_context(|| format!("writing Vortex file {}", path.display()))?;

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Stage 1 4-baseline benchmark harness (Vortex vs Parquet vs SQLite vs FST/VCD) on PicoRV32."""
+"""Stage 1 4-baseline benchmark harness (Vortex Compact/Default vs Parquet vs SQLite vs FST/VCD) on PicoRV32."""
+import argparse
 import json
 import os
 import sqlite3
 import statistics
 import subprocess
-import sys
 import time
 from pathlib import Path
 
@@ -43,50 +43,65 @@ def time_duckdb_queries(store_dir: Path, ext: str, target_mod: int, target_sig: 
 
     queries = {
         "q1_asof_single": f"""
-            WITH c AS (
-              SELECT t_snapshot AS t, val_u64, xz_u64 FROM {read_fn}('{t0_f}')
+            WITH meta AS MATERIALIZED (
+              SELECT t_start, tick_step,
+                     (({target_t}::UBIGINT - t_start) // tick_step)::UINTEGER AS target_dt
+              FROM {read_fn}('{idx_f}') WHERE epoch_id={epoch_id} LIMIT 1
+            ),
+            c AS (
+              SELECT 0::UINTEGER AS dt, val_u64, xz_u64 FROM {read_fn}('{t0_f}')
               WHERE module_id={target_mod} AND signal_id={target_sig}
               UNION ALL
-              SELECT t, val_u64, xz_u64 FROM {read_fn}('{ev_f}')
-              WHERE module_id={target_mod} AND signal_id={target_sig} AND t<={target_t}
+              SELECT e.dt, e.val_u64, e.xz_u64 FROM {read_fn}('{ev_f}') e, meta m
+              WHERE e.module_id={target_mod} AND e.signal_id={target_sig}
+                AND e.dt <= m.target_dt
             )
-            SELECT t, val_u64, xz_u64 FROM c ORDER BY t DESC LIMIT 1;
+            SELECT (m.t_start + c.dt::UBIGINT * m.tick_step) AS t, c.val_u64, c.xz_u64
+            FROM c, meta m ORDER BY c.dt DESC LIMIT 1;
         """,
         "q2_asof_module": f"""
-            WITH c AS (
-              SELECT signal_id, t_snapshot AS t, val_u64, xz_u64 FROM {read_fn}('{t0_f}')
+            WITH meta AS MATERIALIZED (
+              SELECT t_start, tick_step,
+                     (({target_t}::UBIGINT - t_start) // tick_step)::UINTEGER AS target_dt
+              FROM {read_fn}('{idx_f}') WHERE epoch_id={epoch_id} LIMIT 1
+            ),
+            c AS (
+              SELECT signal_id, 0::UINTEGER AS dt, val_u64, xz_u64 FROM {read_fn}('{t0_f}')
               WHERE module_id={target_mod}
               UNION ALL
-              SELECT signal_id, t, val_u64, xz_u64 FROM {read_fn}('{ev_f}')
-              WHERE module_id={target_mod} AND t<={target_t}
+              SELECT e.signal_id, e.dt, e.val_u64, e.xz_u64 FROM {read_fn}('{ev_f}') e, meta m
+              WHERE e.module_id={target_mod}
+                AND e.dt <= m.target_dt
             )
-            SELECT s.signal_name, arg_max(c.val_u64, c.t) AS v, arg_max(c.xz_u64, c.t) AS xz
+            SELECT s.signal_name, arg_max(c.val_u64, c.dt) AS v, arg_max(c.xz_u64, c.dt) AS xz
             FROM c JOIN {read_fn}('{sig_f}') s USING (signal_id)
             GROUP BY s.signal_name;
         """,
         "q3_first_x": f"""
-            WITH hit AS (
-              SELECT module_id, epoch_id, first_x_time
+            WITH hit AS MATERIALIZED (
+              SELECT module_id, epoch_id, t_start, tick_step, first_x_time,
+                     ((first_x_time - t_start) // tick_step)::UINTEGER AS x_dt
               FROM {read_fn}('{idx_f}')
-              WHERE has_x = true AND first_x_time >= {min_x_t}
+              WHERE has_x = true AND first_x_time >= {min_x_t}::UBIGINT
               ORDER BY first_x_time ASC LIMIT 1
             )
-            SELECT s.full_path, s.rtl_file, s.rtl_line, e.t, e.val_u64, e.xz_u64
+            SELECT s.full_path, s.rtl_file, s.rtl_line,
+                   (h.t_start + e.dt::UBIGINT * h.tick_step) AS t, e.val_u64, e.xz_u64
             FROM {read_fn}('{ev_x}') e
-            JOIN hit h ON e.module_id = h.module_id AND e.t = h.first_x_time
+            JOIN hit h ON e.module_id = h.module_id AND e.dt = h.x_dt
             JOIN {read_fn}('{sig_f}') s ON e.signal_id = s.signal_id
             WHERE (e.xz_u64 & (~e.val_u64)) <> 0;
         """,
         "q4_stall_asof_join": f"""
-            WITH ev AS (
-              SELECT s.signal_name, e.t, e.val_u64
+            WITH ev AS MATERIALIZED (
+              SELECT s.signal_name, e.dt, e.val_u64
               FROM {read_fn}('{ev_q4}') e
               JOIN {read_fn}('{sig_f}') s USING (signal_id)
               WHERE e.module_id = {target_mod} AND s.signal_name IN ('mem_valid', 'mem_ready')
             ),
-            v AS (SELECT t, val_u64 AS v FROM ev WHERE signal_name = 'mem_valid'),
-            r AS (SELECT t, val_u64 AS r FROM ev WHERE signal_name = 'mem_ready')
-            SELECT count(*) AS stalls FROM v ASOF JOIN r ON v.t >= r.t
+            v AS (SELECT dt, val_u64 AS v FROM ev WHERE signal_name = 'mem_valid'),
+            r AS (SELECT dt, val_u64 AS r FROM ev WHERE signal_name = 'mem_ready')
+            SELECT count(*) AS stalls FROM v ASOF JOIN r ON v.dt >= r.dt
             WHERE v.v = 1 AND COALESCE(r.r, 0) = 0;
         """,
     }
@@ -96,8 +111,6 @@ def time_duckdb_queries(store_dir: Path, ext: str, target_mod: int, target_sig: 
     env["RUST_LOG"] = "error"
     results = {}
 
-    # Run inside a single DuckDB session using Python-timed interactive CLI or one subprocess per query
-    # To isolate DuckDB query execution time cleanly (excluding CLI startup), use `.timer on` in one session!
     script_lines = [load_stmt, ".timer on", ".output /dev/null"]
     order = []
     for qname, sql in queries.items():
@@ -113,14 +126,12 @@ def time_duckdb_queries(store_dir: Path, ext: str, target_mod: int, target_sig: 
         env=env,
         check=True,
     )
-    # Parse `Run Time (s): real X.XXXX user ...` lines
     times_ms = []
     for line in proc.stdout.splitlines() + proc.stderr.splitlines():
         if "Run Time (s): real " in line:
             sec = float(line.split("real ")[1].split()[0])
             times_ms.append(sec * 1000.0)
 
-    # Note: LOAD vortex may also emit a timer line if placed after .timer on; we placed LOAD before .timer on.
     assert len(times_ms) == len(order), f"Expected {len(order)} timings, got {len(times_ms)}: {proc.stdout[:400]}"
     grouped: dict[str, list[float]] = {k: [] for k in queries}
     for (qname, _), ms in zip(order, times_ms):
@@ -178,7 +189,6 @@ def time_sqlite_queries(db_path: Path, target_mod: int, target_sig: int,
         (min_x_t,),
     ).fetchone(), runs=3)
 
-    # Q4 in SQLite: fetch valid/ready changes in window
     v_id = cur.execute("SELECT signal_id FROM signals WHERE module_id=? AND signal_name='mem_valid'", (target_mod,)).fetchone()
     r_id = cur.execute("SELECT signal_id FROM signals WHERE module_id=? AND signal_name='mem_ready'", (target_mod,)).fetchone()
     def run_q4():
@@ -217,70 +227,88 @@ def lookup_target_ids(store_dir: Path, ext: str) -> tuple[int, int]:
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--skip-sqlite", action="store_true", help="Reuse cached SQLite & wellen baselines from benchmark_results.json")
+    args = parser.parse_args()
+
+    prev = {}
+    prev_path = ROOT / "benchmark_results.json"
+    if args.skip_sqlite and prev_path.exists():
+        prev = json.loads(prev_path.read_text())
+
     workloads = [
-        ("S_100k", ROOT / "traces/picorv32_s.fst", ROOT / "traces/picorv32_s.vcd", 100_000, 85_000, True),
-        ("M_1M",   ROOT / "traces/picorv32_m.fst", ROOT / "traces/picorv32_m.vcd", 1_000_000, 850_000, True),
-        ("L_10M",  ROOT / "traces/picorv32_l.fst", None,                           10_000_000, 8_500_000, False),
+        ("S_100k", ROOT / "traces/picorv32_s.fst", ROOT / "traces/picorv32_s.vcd", 100_000, 85_000),
+        ("M_1M",   ROOT / "traces/picorv32_m.fst", ROOT / "traces/picorv32_m.vcd", 1_000_000, 850_000),
+        ("L_10M",  ROOT / "traces/picorv32_l.fst", None,                           10_000_000, 8_500_000),
     ]
 
-    report = {"workloads": {}, "epoch_sweep_L": {}}
+    report = {"schema_version": "v2_dt_u32", "workloads": {}, "epoch_sweep_L": {}}
 
-    for name, fst_path, vcd_path, cycles, x_fault_cycle, run_sqlite in workloads:
+    for name, fst_path, vcd_path, cycles, x_fault_cycle in workloads:
         if not fst_path.exists():
             print(f"Skipping {name} (missing {fst_path})")
             continue
-        print(f"\n=== Benchmarking {name} ({cycles:,} cycles) ===", flush=True)
-        epoch_size = 10_000 * PS_PER_CYCLE  # 10,000 cycles
+        print(f"\n=== Benchmarking {name} ({cycles:,} cycles, v2_dt_u32) ===", flush=True)
+        epoch_size = 10_000 * PS_PER_CYCLE
         target_cycle = int(cycles * 0.4182)
         target_t = target_cycle * PS_PER_CYCLE
         epoch_id = target_t // epoch_size
-        min_x_t = 100 * PS_PER_CYCLE  # skip reset window t < 100 cycles
+        min_x_t = 100 * PS_PER_CYCLE
         x_epoch = (x_fault_cycle * PS_PER_CYCLE) // epoch_size
         q4_epoch = epoch_id
         q4_t_start = q4_epoch * epoch_size
         q4_t_end = q4_t_start + epoch_size
 
-        vtx_dir = ROOT / f"out/{name}_vortex_e10k"
-        pq_dir = ROOT / f"out/{name}_parquet_e10k"
+        vtx_c_dir = ROOT / f"out/{name}_v2_vortex_compact_e10k"
+        vtx_d_dir = ROOT / f"out/{name}_v2_vortex_default_e10k"
+        pq_dir = ROOT / f"out/{name}_v2_parquet_e10k"
         db_path = ROOT / f"out/{name}.sqlite"
 
-        # 1. Vortex ingest
-        vtx_out, _ = run_cmd([str(BIN), "ingest", "--waveform", str(fst_path), "--slang-json", str(AST),
-                              "--epoch-size", str(epoch_size), "--out-dir", str(vtx_dir), "--format", "vortex"])
-        vtx_manifest = json.loads(vtx_out)
-        vtx_bytes = dir_bytes(vtx_dir)
+        # 1. Vortex Compact ingest (Pco + Zstd + dt_u32)
+        vtx_c_out, _ = run_cmd([str(BIN), "ingest", "--waveform", str(fst_path), "--slang-json", str(AST),
+                                "--epoch-size", str(epoch_size), "--out-dir", str(vtx_c_dir),
+                                "--format", "vortex", "--compression", "compact"])
+        vtx_c_manifest = json.loads(vtx_c_out)
+        vtx_c_bytes = dir_bytes(vtx_c_dir)
 
-        # 2. Parquet control ingest
+        # 2. Vortex Default ingest (BtrBlocks + dt_u32)
+        vtx_d_out, _ = run_cmd([str(BIN), "ingest", "--waveform", str(fst_path), "--slang-json", str(AST),
+                                "--epoch-size", str(epoch_size), "--out-dir", str(vtx_d_dir),
+                                "--format", "vortex", "--compression", "default"])
+        vtx_d_manifest = json.loads(vtx_d_out)
+        vtx_d_bytes = dir_bytes(vtx_d_dir)
+
+        # 3. Parquet control ingest (Zstd L3 + DELTA_BINARY_PACKED on dt_u32)
         pq_out, _ = run_cmd([str(BIN), "ingest", "--waveform", str(fst_path), "--slang-json", str(AST),
                              "--epoch-size", str(epoch_size), "--out-dir", str(pq_dir), "--format", "parquet"])
         pq_manifest = json.loads(pq_out)
         pq_bytes = dir_bytes(pq_dir)
 
-        target_mod, target_sig = lookup_target_ids(vtx_dir, "vortex")
+        target_mod, target_sig = lookup_target_ids(vtx_c_dir, "vortex")
 
-        # 3. Query benchmarks
-        vtx_q = time_duckdb_queries(vtx_dir, "vortex", target_mod, target_sig, target_t, epoch_id, min_x_t, x_epoch, q4_epoch)
+        # 4. Query benchmarks
+        vtx_c_q = time_duckdb_queries(vtx_c_dir, "vortex", target_mod, target_sig, target_t, epoch_id, min_x_t, x_epoch, q4_epoch)
+        vtx_d_q = time_duckdb_queries(vtx_d_dir, "vortex", target_mod, target_sig, target_t, epoch_id, min_x_t, x_epoch, q4_epoch)
         pq_q = time_duckdb_queries(pq_dir, "parquet", target_mod, target_sig, target_t, epoch_id, min_x_t, x_epoch, q4_epoch)
 
-        # 4. Wellen FST baseline
-        wfst_out, _ = run_cmd([str(BIN), "bench-wellen", "--waveform", str(fst_path), "--slang-json", str(AST),
-                               "--target-t", str(target_t), "--min-x-t", str(min_x_t),
-                               "--q4-t-start", str(q4_t_start), "--q4-t-end", str(q4_t_end)])
-        wfst = json.loads(wfst_out)
-
-        # 5. VCD baseline (if present)
-        wvcd = None
-        vcd_bytes = None
-        if vcd_path and vcd_path.exists():
-            vcd_bytes = vcd_path.stat().st_size
-            wvcd_out, _ = run_cmd([str(BIN), "bench-wellen", "--waveform", str(vcd_path), "--slang-json", str(AST),
+        prev_w = prev.get("workloads", {}).get(name, {})
+        if args.skip_sqlite and prev_w:
+            wfst = prev_w.get("wellen_fst")
+            wvcd = prev_w.get("wellen_vcd")
+            vcd_bytes = prev_w.get("vcd_bytes")
+            sql_info = prev_w.get("sqlite")
+        else:
+            wfst_out, _ = run_cmd([str(BIN), "bench-wellen", "--waveform", str(fst_path), "--slang-json", str(AST),
                                    "--target-t", str(target_t), "--min-x-t", str(min_x_t),
                                    "--q4-t-start", str(q4_t_start), "--q4-t-end", str(q4_t_end)])
-            wvcd = json.loads(wvcd_out)
-
-        # 6. SQLite baseline (run on S, M, and also L so L has full 4-baseline comparison!)
-        sql_info = None
-        if run_sqlite or name == "L_10M":
+            wfst = json.loads(wfst_out)
+            wvcd, vcd_bytes = None, None
+            if vcd_path and vcd_path.exists():
+                vcd_bytes = vcd_path.stat().st_size
+                wvcd_out, _ = run_cmd([str(BIN), "bench-wellen", "--waveform", str(vcd_path), "--slang-json", str(AST),
+                                       "--target-t", str(target_t), "--min-x-t", str(min_x_t),
+                                       "--q4-t-start", str(q4_t_start), "--q4-t-end", str(q4_t_end)])
+                wvcd = json.loads(wvcd_out)
             sql_out, sql_ms = run_cmd([str(BIN), "export-sqlite", "--waveform", str(fst_path),
                                        "--slang-json", str(AST), "--out-db", str(db_path)])
             sql_q = time_sqlite_queries(db_path, target_mod, target_sig, target_t, min_x_t, q4_t_start, q4_t_end)
@@ -292,27 +320,35 @@ def main():
             }
 
         fst_bytes = fst_path.stat().st_size
-        vtx_mbps = (fst_bytes / (1024 * 1024)) / (vtx_manifest["ingest_wall_ms"] / 1000.0)
-        pq_mbps = (fst_bytes / (1024 * 1024)) / (pq_manifest["ingest_wall_ms"] / 1000.0)
+        mb = fst_bytes / (1024 * 1024)
 
         report["workloads"][name] = {
             "cycles": cycles,
             "fst_bytes": fst_bytes,
             "vcd_bytes": vcd_bytes,
-            "vortex": {
-                "bytes": vtx_bytes,
-                "ratio_vs_fst": round(vtx_bytes / fst_bytes, 2),
-                "ingest_ms": vtx_manifest["ingest_wall_ms"],
-                "ingest_fst_mb_s": round(vtx_mbps, 2),
-                "total_events": vtx_manifest["total_events"],
-                "match_ratio": round(vtx_manifest["match_ratio"], 4),
-                "queries": vtx_q,
+            "vortex_compact": {
+                "bytes": vtx_c_bytes,
+                "ratio_vs_fst": round(vtx_c_bytes / fst_bytes, 2),
+                "ingest_ms": vtx_c_manifest["ingest_wall_ms"],
+                "ingest_fst_mb_s": round(mb / (vtx_c_manifest["ingest_wall_ms"] / 1000.0), 2),
+                "total_events": vtx_c_manifest["total_events"],
+                "match_ratio": round(vtx_c_manifest["match_ratio"], 4),
+                "queries": vtx_c_q,
+            },
+            "vortex_default": {
+                "bytes": vtx_d_bytes,
+                "ratio_vs_fst": round(vtx_d_bytes / fst_bytes, 2),
+                "ingest_ms": vtx_d_manifest["ingest_wall_ms"],
+                "ingest_fst_mb_s": round(mb / (vtx_d_manifest["ingest_wall_ms"] / 1000.0), 2),
+                "total_events": vtx_d_manifest["total_events"],
+                "match_ratio": round(vtx_d_manifest["match_ratio"], 4),
+                "queries": vtx_d_q,
             },
             "parquet": {
                 "bytes": pq_bytes,
                 "ratio_vs_fst": round(pq_bytes / fst_bytes, 2),
                 "ingest_ms": pq_manifest["ingest_wall_ms"],
-                "ingest_fst_mb_s": round(pq_mbps, 2),
+                "ingest_fst_mb_s": round(mb / (pq_manifest["ingest_wall_ms"] / 1000.0), 2),
                 "queries": pq_q,
             },
             "sqlite": sql_info,
@@ -320,16 +356,17 @@ def main():
             "wellen_vcd": wvcd,
         }
 
-    # Epoch size sweep on Workload L (10k, 50k, 100k cycles)
+    # Epoch size sweep on Workload L (10k, 50k, 100k cycles) with Vortex Compact
     fst_l = ROOT / "traces/picorv32_l.fst"
     if fst_l.exists():
-        print("\n=== Epoch Size Sweep on L_10M (10k / 50k / 100k cycles) ===", flush=True)
+        print("\n=== Epoch Size Sweep on L_10M (Vortex Compact, 10k / 50k / 100k cycles) ===", flush=True)
         for ep_cyc in (10_000, 50_000, 100_000):
             ep_ps = ep_cyc * PS_PER_CYCLE
-            ep_dir = ROOT / f"out/L_10M_vortex_e{ep_cyc // 1000}k"
+            ep_dir = ROOT / f"out/L_10M_v2_vortex_compact_e{ep_cyc // 1000}k"
             if ep_cyc != 10_000:
                 out_s, _ = run_cmd([str(BIN), "ingest", "--waveform", str(fst_l), "--slang-json", str(AST),
-                                    "--epoch-size", str(ep_ps), "--out-dir", str(ep_dir), "--format", "vortex"])
+                                    "--epoch-size", str(ep_ps), "--out-dir", str(ep_dir),
+                                    "--format", "vortex", "--compression", "compact"])
                 man = json.loads(out_s)
             else:
                 man = json.loads((ep_dir / "manifest.json").read_text())
@@ -343,6 +380,7 @@ def main():
             report["epoch_sweep_L"][f"{ep_cyc // 1000}k_cycles"] = {
                 "num_epochs": man["num_epochs"],
                 "total_bytes": tot_bytes,
+                "ratio_vs_fst": round(tot_bytes / fst_l.stat().st_size, 2),
                 "t0_overhead_pct": round(100.0 * t0_bytes / tot_bytes, 2),
                 "ingest_ms": man["ingest_wall_ms"],
                 "q1_warm_ms": qs["q1_asof_single"]["warm_median_ms"],

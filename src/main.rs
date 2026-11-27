@@ -11,12 +11,18 @@ use clap::{Parser, Subcommand, ValueEnum};
 
 use crate::baselines::sqlite_io::export_sqlite;
 use crate::baselines::wellen_oracle::{bench_wellen, generate_probes};
-use crate::epoch_scatter::{OutputFormat, run_ingest};
+use crate::epoch_scatter::{OutputFormat, VortexCompression, run_ingest};
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum CliFormat {
     Vortex,
     Parquet,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum CliCompression {
+    Compact,
+    Default,
 }
 
 #[derive(Parser)]
@@ -40,6 +46,8 @@ enum Command {
         out_dir: PathBuf,
         #[arg(long, value_enum, default_value_t = CliFormat::Vortex)]
         format: CliFormat,
+        #[arg(long, value_enum, default_value_t = CliCompression::Compact)]
+        compression: CliCompression,
     },
     /// Export the BTTF-style normalized SQLite baseline database
     ExportSqlite {
@@ -92,12 +100,18 @@ async fn main() -> Result<()> {
             epoch_size,
             out_dir,
             format,
+            compression,
         } => {
             let fmt = match format {
                 CliFormat::Vortex => OutputFormat::Vortex,
                 CliFormat::Parquet => OutputFormat::Parquet,
             };
-            let manifest = run_ingest(&waveform, &slang_json, epoch_size, &out_dir, fmt).await?;
+            let comp = match compression {
+                CliCompression::Compact => VortexCompression::Compact,
+                CliCompression::Default => VortexCompression::Default,
+            };
+            let manifest =
+                run_ingest(&waveform, &slang_json, epoch_size, &out_dir, fmt, comp).await?;
             println!("{}", serde_json::to_string_pretty(&manifest)?);
         }
         Command::ExportSqlite {

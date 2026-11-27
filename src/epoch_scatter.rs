@@ -12,8 +12,8 @@ use crate::baselines::parquet_io::write_parquet_batch;
 use crate::bitvec4::BitVec4;
 use crate::slang_catalog::{SignalCatalog, build_signal_catalog, parse_slang_ast_json};
 use crate::vortex_io::{
-    ChunkIndexRow, EventColumns, catalog_to_batch, chunk_index_to_batch, events_schema,
-    t0_snapshot_schema, write_vortex_batch,
+    ChunkIndexRow, EventColumns, build_vortex_strategy, catalog_to_batch, chunk_index_to_batch,
+    write_vortex_batch,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,9 +22,29 @@ pub enum OutputFormat {
     Parquet,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VortexCompression {
+    Default,
+    Compact,
+}
+
+impl VortexCompression {
+    pub fn is_compact(self) -> bool {
+        matches!(self, Self::Compact)
+    }
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::Compact => "compact",
+        }
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct Manifest {
     pub format: String,
+    pub compression: String,
+    pub schema_version: String,
     pub vortex_crate_version: String,
     pub source_waveform: String,
     pub slang_json: String,
@@ -37,6 +57,29 @@ pub struct Manifest {
     pub total_waveform_signals: usize,
     pub match_ratio: f64,
     pub ingest_wall_ms: u128,
+}
+
+fn gcd_u64(mut a: u64, mut b: u64) -> u64 {
+    while b != 0 {
+        let r = a % b;
+        a = b;
+        b = r;
+    }
+    a
+}
+
+pub fn compute_tick_step(t_start: u64, timestamps: &[u64]) -> u64 {
+    let mut g = 0u64;
+    for &t in timestamps {
+        let d = t.saturating_sub(t_start);
+        if d > 0 {
+            g = if g == 0 { d } else { gcd_u64(g, d) };
+            if g == 1 {
+                return 1;
+            }
+        }
+    }
+    if g == 0 { 1 } else { g }
 }
 
 #[derive(Default)]
@@ -69,6 +112,7 @@ pub async fn run_ingest(
     epoch_size: u64,
     out_dir: &Path,
     format: OutputFormat,
+    compression: VortexCompression,
 ) -> Result<Manifest> {
     let t0 = Instant::now();
     tokio::fs::create_dir_all(out_dir).await?;
@@ -90,13 +134,14 @@ pub async fn run_ingest(
         OutputFormat::Parquet => "parquet",
     };
     let session = VortexSession::default();
+    let vtx_strategy = build_vortex_strategy(&session, compression.is_compact());
 
     // Write signals catalog
     let sig_batch = catalog_to_batch(&catalog)?;
     let sig_path = out_dir.join(format!("signals.{ext}"));
     match format {
         OutputFormat::Vortex => {
-            write_vortex_batch(&session, sig_batch, &sig_path).await?;
+            write_vortex_batch(&session, vtx_strategy.clone(), sig_batch, &sig_path).await?;
         }
         OutputFormat::Parquet => {
             write_parquet_batch(&sig_batch, &sig_path)?;
@@ -216,16 +261,17 @@ pub async fn run_ingest(
             let t0_rel = format!("t0_snapshots/e={epoch_id}.{ext}");
             let ev_rel = format!("events/e={epoch_id}.{ext}");
             total_events += ev_c.len() as u64;
+            let tick_step = compute_tick_step(t_start, &ev_c.t);
 
-            let t0_batch = t0_c.into_batch(t0_snapshot_schema())?;
-            let ev_batch = ev_c.into_batch(events_schema())?;
+            let t0_batch = t0_c.into_t0_batch()?;
+            let ev_batch = ev_c.into_events_batch(t_start, tick_step)?;
 
             let t0_full = out_dir.join(&t0_rel);
             let ev_full = out_dir.join(&ev_rel);
             match format {
                 OutputFormat::Vortex => {
-                    write_vortex_batch(&session, t0_batch, &t0_full).await?;
-                    write_vortex_batch(&session, ev_batch, &ev_full).await?;
+                    write_vortex_batch(&session, vtx_strategy.clone(), t0_batch, &t0_full).await?;
+                    write_vortex_batch(&session, vtx_strategy.clone(), ev_batch, &ev_full).await?;
                 }
                 OutputFormat::Parquet => {
                     write_parquet_batch(&t0_batch, &t0_full)?;
@@ -239,6 +285,7 @@ pub async fn run_ingest(
                     epoch_id,
                     t_start,
                     t_end,
+                    tick_step,
                     event_count: st.event_count,
                     has_x: st.has_x,
                     has_z: st.has_z,
@@ -257,7 +304,7 @@ pub async fn run_ingest(
     let idx_path = out_dir.join(format!("chunk_index.{ext}"));
     match format {
         OutputFormat::Vortex => {
-            write_vortex_batch(&session, idx_batch, &idx_path).await?;
+            write_vortex_batch(&session, vtx_strategy, idx_batch, &idx_path).await?;
         }
         OutputFormat::Parquet => {
             write_parquet_batch(&idx_batch, &idx_path)?;
@@ -266,6 +313,11 @@ pub async fn run_ingest(
 
     let manifest = Manifest {
         format: ext.to_string(),
+        compression: match format {
+            OutputFormat::Vortex => compression.as_str().to_string(),
+            OutputFormat::Parquet => "zstd_l3_delta_dt".to_string(),
+        },
+        schema_version: "v2_dt_u32".to_string(),
         vortex_crate_version: "0.95.0".to_string(),
         source_waveform: waveform_path.display().to_string(),
         slang_json: slang_json_path.display().to_string(),
@@ -283,4 +335,25 @@ pub async fn run_ingest(
     tokio::fs::write(out_dir.join("manifest.json"), manifest_json).await?;
 
     Ok(manifest)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::compute_tick_step;
+
+    #[test]
+    fn test_compute_tick_step_cases() {
+        // Synchronous 5,000 ps half-cycle clock
+        assert_eq!(
+            compute_tick_step(50_000_000_000, &[50_000_000_000, 50_000_005_000, 50_000_015_000]),
+            5_000
+        );
+        // Multi-clock 5,000 ps & 3,000 ps -> GCD = 1,000 ps
+        assert_eq!(compute_tick_step(10_000, &[13_000, 15_000, 20_000]), 1_000);
+        // Gate-level SDF 1 ps jitter -> gracefully falls back to 1
+        assert_eq!(compute_tick_step(10_000, &[15_000, 15_001, 20_000]), 1);
+        // Empty or all at t_start -> 1
+        assert_eq!(compute_tick_step(10_000, &[]), 1);
+        assert_eq!(compute_tick_step(10_000, &[10_000, 10_000]), 1);
+    }
 }
