@@ -41,7 +41,12 @@ module tb_bench;
         .mem_addr  (mem_addr),
         .mem_wdata (mem_wdata),
         .mem_wstrb (mem_wstrb),
-        .mem_rdata (mem_rdata)
+        .mem_rdata (mem_rdata),
+        .pcpi_wr   (1'b0),
+        .pcpi_rd   (32'h0),
+        .pcpi_wait (1'b0),
+        .pcpi_ready(1'b0),
+        .irq       (32'h0)
     );
 
     // 256-word (1 KB) SRAM with looping RV32IM firmware
@@ -79,7 +84,7 @@ module tb_bench;
     reg [63:0] max_cycles = 64'd100000;
     reg [63:0] x_fault_cycle = 64'd8500000;
     reg [63:0] z_window_cycle = 64'd500;
-    reg [1023:0] dump_file;
+    string dump_file;
     reg [1:0] wait_cnt = 2'd0;
 
     initial begin

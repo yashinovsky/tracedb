@@ -1,0 +1,356 @@
+use std::collections::{BTreeMap, HashMap};
+use std::fs::File;
+use std::io::BufReader;
+use std::path::Path;
+
+use anyhow::{Context, Result};
+use serde_json::Value;
+use wellen::{Hierarchy, ScopeRef, SignalEncoding, SignalRef};
+
+#[derive(Debug, Clone)]
+pub struct SlangSignalInfo {
+    pub module_path: String,
+    pub signal_name: String,
+    #[allow(dead_code)]
+    pub bit_width: u16,
+    pub rtl_file: Option<String>,
+    pub rtl_line: Option<u32>,
+}
+
+#[derive(Debug, Clone)]
+pub struct CatalogSignal {
+    pub signal_id: u32,
+    pub module_id: u16,
+    pub module_path: String,
+    pub signal_name: String,
+    pub full_path: String,
+    pub bit_width: u16,
+    pub is_wide: bool,
+    pub rtl_file: Option<String>,
+    pub rtl_line: Option<u32>,
+    pub wellen_ref: SignalRef,
+}
+
+#[derive(Debug, Clone)]
+pub struct SignalCatalog {
+    pub signals: Vec<CatalogSignal>,
+    #[allow(dead_code)]
+    pub module_paths: BTreeMap<u16, String>,
+    pub matched_signals: usize,
+    pub unmatched_signals: usize,
+    pub total_waveform_signals: usize,
+}
+
+impl SignalCatalog {
+    pub fn match_ratio(&self) -> f64 {
+        if self.total_waveform_signals == 0 {
+            1.0
+        } else {
+            self.matched_signals as f64 / self.total_waveform_signals as f64
+        }
+    }
+}
+
+/// Parse `slang --ast-json-source-info --ast-json-detailed-types` into a map keyed by `full_path`.
+pub fn parse_slang_ast_json(path: &Path) -> Result<HashMap<String, SlangSignalInfo>> {
+    let f = File::open(path).with_context(|| format!("opening slang JSON {}", path.display()))?;
+    let root: Value =
+        serde_json::from_reader(BufReader::new(f)).context("parsing slang AST JSON")?;
+    let mut map = HashMap::new();
+    if let Some(design) = root.get("design") {
+        walk_slang_node(design, "", &mut map);
+    } else {
+        walk_slang_node(&root, "", &mut map);
+    }
+    Ok(map)
+}
+
+fn walk_slang_node(node: &Value, current_scope: &str, out: &mut HashMap<String, SlangSignalInfo>) {
+    let Some(obj) = node.as_object() else {
+        return;
+    };
+    let kind = obj.get("kind").and_then(|v| v.as_str()).unwrap_or("");
+    let name = obj.get("name").and_then(|v| v.as_str()).unwrap_or("");
+
+    match kind {
+        "Instance" => {
+            let next_scope = if current_scope.is_empty() {
+                name.to_string()
+            } else if name.is_empty() {
+                current_scope.to_string()
+            } else {
+                format!("{current_scope}.{name}")
+            };
+            if let Some(body) = obj.get("body") {
+                walk_slang_node(body, &next_scope, out);
+            }
+        }
+        "GenerateBlock" | "GenerateBlockArray" => {
+            let next_scope = if name.is_empty() {
+                current_scope.to_string()
+            } else if current_scope.is_empty() {
+                name.to_string()
+            } else {
+                format!("{current_scope}.{name}")
+            };
+            if let Some(members) = obj.get("members").and_then(|v| v.as_array()) {
+                for m in members {
+                    walk_slang_node(m, &next_scope, out);
+                }
+            }
+            if let Some(entries) = obj.get("entries").and_then(|v| v.as_array()) {
+                for e in entries {
+                    walk_slang_node(e, &next_scope, out);
+                }
+            }
+        }
+        "Variable" | "Net" => {
+            if !name.is_empty() && !current_scope.is_empty() {
+                let bit_width = obj.get("type").map(extract_bit_width).unwrap_or(1);
+                if bit_width > 0 {
+                    let full_path = format!("{current_scope}.{name}");
+                    let rtl_file = obj
+                        .get("source_file")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string());
+                    let rtl_line = obj
+                        .get("source_line")
+                        .and_then(|v| v.as_u64())
+                        .map(|n| n as u32);
+                    out.entry(full_path).or_insert(SlangSignalInfo {
+                        module_path: current_scope.to_string(),
+                        signal_name: name.to_string(),
+                        bit_width,
+                        rtl_file,
+                        rtl_line,
+                    });
+                }
+            }
+        }
+        _ => {
+            if let Some(members) = obj.get("members").and_then(|v| v.as_array()) {
+                for m in members {
+                    walk_slang_node(m, current_scope, out);
+                }
+            }
+        }
+    }
+}
+
+fn extract_bit_width(ty: &Value) -> u16 {
+    let Some(obj) = ty.as_object() else {
+        return 1;
+    };
+    let kind = obj.get("kind").and_then(|v| v.as_str()).unwrap_or("");
+    match kind {
+        "ScalarType" => 1,
+        "PackedArrayType" => {
+            let elem = obj
+                .get("elementType")
+                .map(extract_bit_width)
+                .unwrap_or(1) as u32;
+            let range_len = obj
+                .get("range")
+                .and_then(|v| v.as_str())
+                .and_then(parse_range_len)
+                .unwrap_or(1);
+            (elem.saturating_mul(range_len)).min(u16::MAX as u32) as u16
+        }
+        "PredefinedIntegerType" => {
+            match obj.get("name").and_then(|v| v.as_str()).unwrap_or("") {
+                "byte" => 8,
+                "shortint" => 16,
+                "longint" | "time" => 64,
+                _ => 32,
+            }
+        }
+        "FixedSizeUnpackedArrayType" => obj
+            .get("elementType")
+            .map(extract_bit_width)
+            .unwrap_or(0),
+        "StringType" | "FloatingType" => 0,
+        _ => 1,
+    }
+}
+
+fn parse_range_len(s: &str) -> Option<u32> {
+    let trimmed = s.trim().trim_start_matches('[').trim_end_matches(']');
+    let (a, b) = trimmed.split_once(':')?;
+    let hi: i64 = a.trim().parse().ok()?;
+    let lo: i64 = b.trim().parse().ok()?;
+    Some((hi - lo).unsigned_abs() as u32 + 1)
+}
+
+fn normalize_path(path: &str) -> String {
+    let stripped = path.strip_prefix("TOP.").unwrap_or(path);
+    stripped.replace('\\', "")
+}
+
+/// Align `wellen::Hierarchy` variables with `slang` AST metadata.
+/// Produces one canonical row per unique `wellen::SignalRef`, sorted by `(module_id, full_path)`.
+pub fn build_signal_catalog(
+    hierarchy: &Hierarchy,
+    slang_map: &HashMap<String, SlangSignalInfo>,
+) -> SignalCatalog {
+    struct RawEntry {
+        module_path: String,
+        signal_name: String,
+        full_path: String,
+        bit_width: u16,
+        rtl_file: Option<String>,
+        rtl_line: Option<u32>,
+        wellen_ref: SignalRef,
+        matched: bool,
+        depth: usize,
+    }
+
+    let mut by_ref: HashMap<SignalRef, RawEntry> = HashMap::new();
+
+    fn visit_scope(
+        hierarchy: &Hierarchy,
+        scope_ref: ScopeRef,
+        parent_path: &str,
+        slang_map: &HashMap<String, SlangSignalInfo>,
+        by_ref: &mut HashMap<SignalRef, RawEntry>,
+    ) {
+        let scope = &hierarchy[scope_ref];
+        let scope_name = scope.name(hierarchy);
+        let cur_path = if parent_path.is_empty() {
+            scope_name.to_string()
+        } else if scope_name.is_empty() {
+            parent_path.to_string()
+        } else {
+            format!("{parent_path}.{scope_name}")
+        };
+
+        for var_ref in scope.vars(hierarchy) {
+            let var = &hierarchy[var_ref];
+            let bit_width = match var.signal_encoding(hierarchy) {
+                SignalEncoding::BitVector(n) if n > 0 => n.min(u16::MAX as u32) as u16,
+                _ => continue,
+            };
+            let var_name = var.name(hierarchy).to_string();
+            let raw_full = if cur_path.is_empty() {
+                var_name.clone()
+            } else {
+                format!("{cur_path}.{var_name}")
+            };
+            let norm_full = normalize_path(&raw_full);
+            let norm_mod = normalize_path(&cur_path);
+            let depth = norm_full.matches('.').count();
+
+            let slang_hit = slang_map.get(&norm_full).or_else(|| {
+                // Also try stripping bit-select suffix like "[31:0]" if present in VCD/FST var name
+                norm_full
+                    .split_once('[')
+                    .and_then(|(base, _)| slang_map.get(base))
+            });
+
+            let (matched, mod_path, sig_name, rtl_file, rtl_line) = match slang_hit {
+                Some(info) => (
+                    true,
+                    info.module_path.clone(),
+                    info.signal_name.clone(),
+                    info.rtl_file.clone(),
+                    info.rtl_line,
+                ),
+                None => (false, norm_mod, var_name, None, None),
+            };
+
+            let sref = var.signal_ref();
+            let candidate = RawEntry {
+                module_path: mod_path,
+                signal_name: sig_name,
+                full_path: norm_full,
+                bit_width,
+                rtl_file,
+                rtl_line,
+                wellen_ref: sref,
+                matched,
+                depth,
+            };
+
+            // If multiple hierarchy aliases share one SignalRef, prefer matched & deeper RTL instance.
+            let replace = match by_ref.get(&sref) {
+                None => true,
+                Some(prev) => {
+                    (candidate.matched && !prev.matched)
+                        || (candidate.matched == prev.matched && candidate.depth > prev.depth)
+                }
+            };
+            if replace {
+                by_ref.insert(sref, candidate);
+            }
+        }
+
+        for child in scope.scopes(hierarchy) {
+            visit_scope(hierarchy, child, &cur_path, slang_map, by_ref);
+        }
+    }
+
+    for top_scope in hierarchy.scopes() {
+        visit_scope(hierarchy, top_scope, "", slang_map, &mut by_ref);
+    }
+
+    // Assign module_ids: 0 = unmatched fallback, 1..M = matched module paths sorted alphabetically.
+    let mut matched_mod_set: BTreeMap<String, u16> = BTreeMap::new();
+    for entry in by_ref.values() {
+        if entry.matched {
+            matched_mod_set.entry(entry.module_path.clone()).or_insert(0);
+        }
+    }
+    let mut module_paths: BTreeMap<u16, String> = BTreeMap::new();
+    module_paths.insert(0, "__unmatched__".to_string());
+    for (idx, (mpath, mid)) in matched_mod_set.iter_mut().enumerate() {
+        let id = (idx + 1) as u16;
+        *mid = id;
+        module_paths.insert(id, mpath.clone());
+    }
+
+    let mut entries: Vec<(u16, RawEntry)> = by_ref
+        .into_values()
+        .map(|e| {
+            let mid = if e.matched {
+                *matched_mod_set.get(&e.module_path).unwrap_or(&0)
+            } else {
+                0
+            };
+            (mid, e)
+        })
+        .collect();
+
+    entries.sort_by(|(m1, a), (m2, b)| m1.cmp(m2).then_with(|| a.full_path.cmp(&b.full_path)));
+
+    let mut matched_signals = 0usize;
+    let mut unmatched_signals = 0usize;
+    let mut signals = Vec::with_capacity(entries.len());
+
+    for (idx, (module_id, e)) in entries.into_iter().enumerate() {
+        if e.matched {
+            matched_signals += 1;
+        } else {
+            unmatched_signals += 1;
+        }
+        signals.push(CatalogSignal {
+            signal_id: idx as u32,
+            module_id,
+            module_path: e.module_path,
+            signal_name: e.signal_name,
+            full_path: e.full_path,
+            bit_width: e.bit_width,
+            is_wide: e.bit_width > 64,
+            rtl_file: e.rtl_file,
+            rtl_line: e.rtl_line,
+            wellen_ref: e.wellen_ref,
+        });
+    }
+
+    let total_waveform_signals = signals.len();
+    SignalCatalog {
+        signals,
+        module_paths,
+        matched_signals,
+        unmatched_signals,
+        total_waveform_signals,
+    }
+}

@@ -1,0 +1,362 @@
+{
+  "workloads": {
+    "S_100k": {
+      "cycles": 100000,
+      "fst_bytes": 2047901,
+      "vcd_bytes": 45064042,
+      "vortex": {
+        "bytes": 12391318,
+        "ratio_vs_fst": 6.05,
+        "ingest_ms": 522,
+        "ingest_fst_mb_s": 3.74,
+        "total_events": 2216119,
+        "match_ratio": 0.8602,
+        "queries": {
+          "q1_asof_single": {
+            "cold_ms": 7.0,
+            "warm_median_ms": 2.0,
+            "warm_p95_ms": 2.0
+          },
+          "q2_asof_module": {
+            "cold_ms": 5.0,
+            "warm_median_ms": 4.0,
+            "warm_p95_ms": 4.0
+          },
+          "q3_first_x": {
+            "cold_ms": 4.0,
+            "warm_median_ms": 3.0,
+            "warm_p95_ms": 4.0
+          },
+          "q4_stall_asof_join": {
+            "cold_ms": 5.0,
+            "warm_median_ms": 3.0,
+            "warm_p95_ms": 3.0
+          }
+        }
+      },
+      "parquet": {
+        "bytes": 6860137,
+        "ratio_vs_fst": 3.35,
+        "ingest_ms": 514,
+        "ingest_fst_mb_s": 3.8,
+        "queries": {
+          "q1_asof_single": {
+            "cold_ms": 6.0,
+            "warm_median_ms": 2.0,
+            "warm_p95_ms": 2.0
+          },
+          "q2_asof_module": {
+            "cold_ms": 5.0,
+            "warm_median_ms": 4.0,
+            "warm_p95_ms": 5.0
+          },
+          "q3_first_x": {
+            "cold_ms": 4.0,
+            "warm_median_ms": 3.0,
+            "warm_p95_ms": 3.0
+          },
+          "q4_stall_asof_join": {
+            "cold_ms": 3.0,
+            "warm_median_ms": 3.0,
+            "warm_p95_ms": 3.0
+          }
+        }
+      },
+      "sqlite": {
+        "ingest_ms": 1456.5,
+        "bytes": 80977920,
+        "queries": {
+          "q1_asof_single": {
+            "cold_ms": 0.38,
+            "warm_median_ms": 0.01,
+            "warm_p95_ms": 0.01
+          },
+          "q2_asof_module": {
+            "cold_ms": 2.33,
+            "warm_median_ms": 1.4,
+            "warm_p95_ms": 1.68
+          },
+          "q3_first_x": {
+            "cold_ms": 139.19,
+            "warm_median_ms": 135.57,
+            "warm_p95_ms": 139.3
+          },
+          "q4_stall_asof_join": {
+            "cold_ms": 9.18,
+            "warm_median_ms": 8.5,
+            "warm_p95_ms": 8.6
+          }
+        },
+        "stdout": "SQLite wrote 2216119 events (80977920 bytes) in 1437 ms"
+      },
+      "wellen_fst": {
+        "waveform": "/Users/benny/experiments/eda/tracedb-stage1/traces/picorv32_s.fst",
+        "open_and_load_all_ms": 260.546042,
+        "q1_asof_single_ms": 0.0002771,
+        "q2_asof_module_ms": 0.0251666,
+        "q3_first_x_ms": 3.78175,
+        "q3_first_x_time": 1005000,
+        "q3_first_x_signal": "tb_bench.uut.reg_sh",
+        "q4_stall_count": 1251,
+        "q4_stall_ms": 0.268125
+      },
+      "wellen_vcd": {
+        "waveform": "/Users/benny/experiments/eda/tracedb-stage1/traces/picorv32_s.vcd",
+        "open_and_load_all_ms": 129.924375,
+        "q1_asof_single_ms": 0.00017085,
+        "q2_asof_module_ms": 0.026108400000000004,
+        "q3_first_x_ms": 3.891416,
+        "q3_first_x_time": 1005000,
+        "q3_first_x_signal": "tb_bench.uut.reg_sh",
+        "q4_stall_count": 1251,
+        "q4_stall_ms": 0.230959
+      }
+    },
+    "M_1M": {
+      "cycles": 1000000,
+      "fst_bytes": 20234647,
+      "vcd_bytes": 511155438,
+      "vortex": {
+        "bytes": 124327706,
+        "ratio_vs_fst": 6.14,
+        "ingest_ms": 4942,
+        "ingest_fst_mb_s": 3.9,
+        "total_events": 22802456,
+        "match_ratio": 0.8602,
+        "queries": {
+          "q1_asof_single": {
+            "cold_ms": 7.0,
+            "warm_median_ms": 2.0,
+            "warm_p95_ms": 3.0
+          },
+          "q2_asof_module": {
+            "cold_ms": 6.0,
+            "warm_median_ms": 6.0,
+            "warm_p95_ms": 6.0
+          },
+          "q3_first_x": {
+            "cold_ms": 4.0,
+            "warm_median_ms": 3.0,
+            "warm_p95_ms": 3.0
+          },
+          "q4_stall_asof_join": {
+            "cold_ms": 3.0,
+            "warm_median_ms": 3.0,
+            "warm_p95_ms": 4.0
+          }
+        }
+      },
+      "parquet": {
+        "bytes": 72592912,
+        "ratio_vs_fst": 3.59,
+        "ingest_ms": 4900,
+        "ingest_fst_mb_s": 3.94,
+        "queries": {
+          "q1_asof_single": {
+            "cold_ms": 4.0,
+            "warm_median_ms": 2.0,
+            "warm_p95_ms": 2.0
+          },
+          "q2_asof_module": {
+            "cold_ms": 6.0,
+            "warm_median_ms": 6.0,
+            "warm_p95_ms": 6.0
+          },
+          "q3_first_x": {
+            "cold_ms": 4.0,
+            "warm_median_ms": 3.0,
+            "warm_p95_ms": 3.0
+          },
+          "q4_stall_asof_join": {
+            "cold_ms": 3.0,
+            "warm_median_ms": 3.0,
+            "warm_p95_ms": 3.0
+          }
+        }
+      },
+      "sqlite": {
+        "ingest_ms": 14887.4,
+        "bytes": 944840704,
+        "queries": {
+          "q1_asof_single": {
+            "cold_ms": 0.14,
+            "warm_median_ms": 0.01,
+            "warm_p95_ms": 0.01
+          },
+          "q2_asof_module": {
+            "cold_ms": 2.48,
+            "warm_median_ms": 1.79,
+            "warm_p95_ms": 1.94
+          },
+          "q3_first_x": {
+            "cold_ms": 1339.27,
+            "warm_median_ms": 1338.21,
+            "warm_p95_ms": 1354.12
+          },
+          "q4_stall_asof_join": {
+            "cold_ms": 8.53,
+            "warm_median_ms": 8.09,
+            "warm_p95_ms": 8.2
+          }
+        },
+        "stdout": "SQLite wrote 22802456 events (944840704 bytes) in 14840 ms"
+      },
+      "wellen_fst": {
+        "waveform": "/Users/benny/experiments/eda/tracedb-stage1/traces/picorv32_m.fst",
+        "open_and_load_all_ms": 2261.769333,
+        "q1_asof_single_ms": 0.0007,
+        "q2_asof_module_ms": 0.0671582,
+        "q3_first_x_ms": 40.199917,
+        "q3_first_x_time": 1005000,
+        "q3_first_x_signal": "tb_bench.uut.reg_sh",
+        "q4_stall_count": 1249,
+        "q4_stall_ms": 1.4425830000000002
+      },
+      "wellen_vcd": {
+        "waveform": "/Users/benny/experiments/eda/tracedb-stage1/traces/picorv32_m.vcd",
+        "open_and_load_all_ms": 768.965542,
+        "q1_asof_single_ms": 0.0010146,
+        "q2_asof_module_ms": 0.0529334,
+        "q3_first_x_ms": 40.317833,
+        "q3_first_x_time": 1005000,
+        "q3_first_x_signal": "tb_bench.uut.reg_sh",
+        "q4_stall_count": 1249,
+        "q4_stall_ms": 1.416959
+      }
+    },
+    "L_10M": {
+      "cycles": 10000000,
+      "fst_bytes": 215584609,
+      "vcd_bytes": null,
+      "vortex": {
+        "bytes": 1284301910,
+        "ratio_vs_fst": 5.96,
+        "ingest_ms": 53040,
+        "ingest_fst_mb_s": 3.88,
+        "total_events": 233720175,
+        "match_ratio": 0.8602,
+        "queries": {
+          "q1_asof_single": {
+            "cold_ms": 12.0,
+            "warm_median_ms": 2.0,
+            "warm_p95_ms": 3.0
+          },
+          "q2_asof_module": {
+            "cold_ms": 9.0,
+            "warm_median_ms": 4.0,
+            "warm_p95_ms": 4.0
+          },
+          "q3_first_x": {
+            "cold_ms": 6.0,
+            "warm_median_ms": 3.0,
+            "warm_p95_ms": 3.0
+          },
+          "q4_stall_asof_join": {
+            "cold_ms": 5.0,
+            "warm_median_ms": 3.0,
+            "warm_p95_ms": 4.0
+          }
+        }
+      },
+      "parquet": {
+        "bytes": 749962660,
+        "ratio_vs_fst": 3.48,
+        "ingest_ms": 51911,
+        "ingest_fst_mb_s": 3.96,
+        "queries": {
+          "q1_asof_single": {
+            "cold_ms": 7.0,
+            "warm_median_ms": 2.0,
+            "warm_p95_ms": 2.0
+          },
+          "q2_asof_module": {
+            "cold_ms": 6.0,
+            "warm_median_ms": 4.0,
+            "warm_p95_ms": 5.0
+          },
+          "q3_first_x": {
+            "cold_ms": 4.0,
+            "warm_median_ms": 3.0,
+            "warm_p95_ms": 3.0
+          },
+          "q4_stall_asof_join": {
+            "cold_ms": 4.0,
+            "warm_median_ms": 3.0,
+            "warm_p95_ms": 3.0
+          }
+        }
+      },
+      "sqlite": {
+        "ingest_ms": 163999.4,
+        "bytes": 9998102528,
+        "queries": {
+          "q1_asof_single": {
+            "cold_ms": 0.18,
+            "warm_median_ms": 0.01,
+            "warm_p95_ms": 0.01
+          },
+          "q2_asof_module": {
+            "cold_ms": 7.82,
+            "warm_median_ms": 2.08,
+            "warm_p95_ms": 2.23
+          },
+          "q3_first_x": {
+            "cold_ms": 14402.1,
+            "warm_median_ms": 14093.5,
+            "warm_p95_ms": 14255.42
+          },
+          "q4_stall_asof_join": {
+            "cold_ms": 8.77,
+            "warm_median_ms": 8.44,
+            "warm_p95_ms": 8.58
+          }
+        },
+        "stdout": "SQLite wrote 233720175 events (9998102528 bytes) in 163482 ms"
+      },
+      "wellen_fst": {
+        "waveform": "/Users/benny/experiments/eda/tracedb-stage1/traces/picorv32_l.fst",
+        "open_and_load_all_ms": 23060.756083,
+        "q1_asof_single_ms": 0.00115205,
+        "q2_asof_module_ms": 0.2472166,
+        "q3_first_x_ms": 434.14883399999997,
+        "q3_first_x_time": 1005000,
+        "q3_first_x_signal": "tb_bench.uut.reg_sh",
+        "q4_stall_count": 1251,
+        "q4_stall_ms": 14.671625
+      },
+      "wellen_vcd": null
+    }
+  },
+  "epoch_sweep_L": {
+    "10k_cycles": {
+      "num_epochs": 1001,
+      "total_bytes": 1284301910,
+      "t0_overhead_pct": 0.75,
+      "ingest_ms": 53040,
+      "q1_warm_ms": 2.0,
+      "q2_warm_ms": 4.0,
+      "q3_warm_ms": 3.0,
+      "q4_warm_ms": 4.0
+    },
+    "50k_cycles": {
+      "num_epochs": 201,
+      "total_bytes": 1497473525,
+      "t0_overhead_pct": 0.13,
+      "ingest_ms": 50773,
+      "q1_warm_ms": 2.0,
+      "q2_warm_ms": 7.0,
+      "q3_warm_ms": 3.0,
+      "q4_warm_ms": 5.0
+    },
+    "100k_cycles": {
+      "num_epochs": 101,
+      "total_bytes": 1562144902,
+      "t0_overhead_pct": 0.06,
+      "ingest_ms": 49183,
+      "q1_warm_ms": 3.0,
+      "q2_warm_ms": 12.0,
+      "q3_warm_ms": 3.0,
+      "q4_warm_ms": 7.0
+    }
+  }
+}

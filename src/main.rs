@@ -1,0 +1,138 @@
+mod baselines;
+mod bitvec4;
+mod epoch_scatter;
+mod slang_catalog;
+mod vortex_io;
+
+use std::path::PathBuf;
+
+use anyhow::Result;
+use clap::{Parser, Subcommand, ValueEnum};
+
+use crate::baselines::sqlite_io::export_sqlite;
+use crate::baselines::wellen_oracle::{bench_wellen, generate_probes};
+use crate::epoch_scatter::{OutputFormat, run_ingest};
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum CliFormat {
+    Vortex,
+    Parquet,
+}
+
+#[derive(Parser)]
+#[command(name = "tracedb-ingest", about = "Stage 1 columnar waveform store (Vortex + DuckDB 2.0)")]
+struct Cli {
+    #[command(subcommand)]
+    cmd: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Ingest an FST or VCD waveform into flat epoch-level Vortex (or Parquet control) files
+    Ingest {
+        #[arg(long)]
+        waveform: PathBuf,
+        #[arg(long)]
+        slang_json: PathBuf,
+        #[arg(long, default_value_t = 100_000)]
+        epoch_size: u64,
+        #[arg(long)]
+        out_dir: PathBuf,
+        #[arg(long, value_enum, default_value_t = CliFormat::Vortex)]
+        format: CliFormat,
+    },
+    /// Export the BTTF-style normalized SQLite baseline database
+    ExportSqlite {
+        #[arg(long)]
+        waveform: PathBuf,
+        #[arg(long)]
+        slang_json: PathBuf,
+        #[arg(long)]
+        out_db: PathBuf,
+    },
+    /// Generate N deterministic random ASOF ground-truth probes from wellen FST
+    GenProbes {
+        #[arg(long)]
+        waveform: PathBuf,
+        #[arg(long)]
+        slang_json: PathBuf,
+        #[arg(long, default_value_t = 100_000)]
+        epoch_size: u64,
+        #[arg(long, default_value_t = 1000)]
+        num_probes: usize,
+        #[arg(long, default_value_t = 42)]
+        seed: u64,
+        #[arg(long)]
+        out_json: PathBuf,
+    },
+    /// Run direct wellen FST/VCD baseline query benchmarks
+    BenchWellen {
+        #[arg(long)]
+        waveform: PathBuf,
+        #[arg(long)]
+        slang_json: PathBuf,
+        #[arg(long)]
+        target_t: u64,
+        #[arg(long, default_value_t = 0)]
+        min_x_t: u64,
+        #[arg(long)]
+        q4_t_start: u64,
+        #[arg(long)]
+        q4_t_end: u64,
+    },
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let cli = Cli::parse();
+    match cli.cmd {
+        Command::Ingest {
+            waveform,
+            slang_json,
+            epoch_size,
+            out_dir,
+            format,
+        } => {
+            let fmt = match format {
+                CliFormat::Vortex => OutputFormat::Vortex,
+                CliFormat::Parquet => OutputFormat::Parquet,
+            };
+            let manifest = run_ingest(&waveform, &slang_json, epoch_size, &out_dir, fmt).await?;
+            println!("{}", serde_json::to_string_pretty(&manifest)?);
+        }
+        Command::ExportSqlite {
+            waveform,
+            slang_json,
+            out_db,
+        } => {
+            let st = export_sqlite(&waveform, &slang_json, &out_db)?;
+            println!(
+                "SQLite wrote {} events ({} bytes) in {} ms",
+                st.total_events, st.db_bytes, st.wall_ms
+            );
+        }
+        Command::GenProbes {
+            waveform,
+            slang_json,
+            epoch_size,
+            num_probes,
+            seed,
+            out_json,
+        } => {
+            let n = generate_probes(&waveform, &slang_json, epoch_size, num_probes, seed, &out_json)?;
+            println!("Wrote {n} probes to {}", out_json.display());
+        }
+        Command::BenchWellen {
+            waveform,
+            slang_json,
+            target_t,
+            min_x_t,
+            q4_t_start,
+            q4_t_end,
+        } => {
+            let res = bench_wellen(&waveform, &slang_json, target_t, min_x_t, q4_t_start, q4_t_end)?;
+            println!("{}", serde_json::to_string_pretty(&res)?);
+        }
+    }
+    Ok(())
+}

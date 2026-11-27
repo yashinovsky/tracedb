@@ -2,6 +2,7 @@
 /fixtures/picorv32
 /out
 /traces
+/.duckdb
 *.fst
 *.vcd
 *.vortex
@@ -10,4 +11,5 @@
 *.db
 *.vvp
 *.ast.json
+*_ast.json
 .DS_Store
