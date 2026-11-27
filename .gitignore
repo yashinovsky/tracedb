@@ -1,0 +1,13 @@
+/target
+/fixtures/picorv32
+/out
+/traces
+*.fst
+*.vcd
+*.vortex
+*.parquet
+*.sqlite
+*.db
+*.vvp
+*.ast.json
+.DS_Store
