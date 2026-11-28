@@ -1,69 +1,70 @@
 # tracedb-stage1
 
-Stage 1 proof-of-thesis implementation and benchmark of a simple, serverless **Columnar Waveform Store** (`Vortex` + `DuckDB 2.0 LTS`) aligned with `slang` RTL metadata on authentic 4-state `PicoRV32` traces (`iverilog`).
+Serverless, **SQL-queryable 4-state columnar waveform store** (`Vortex 0.95 Compact` + `DuckDB 2.0 LTS`) aligned with `slang 12.2` RTL metadata — benchmarked head-to-head against raw **`FST`** (`wellen`) across **4 open-source silicon targets** spanning `329` to `46,738` signals (including a `10,474`-signal authentic 4-state 8-core `CV32E40P` cluster).
 
-## Architecture (`v2_dt_u32`)
-- **RTL Metadata:** `slang --ast-json-source-info --ast-json-detailed-types` -> `signals.vortex` (`module_id`, `signal_id`, `bit_width`, `rtl_file`, `rtl_line`)
-- **Ingest CLI (`src/`):** Rust `tracedb-stage1` (`wellen` + `vortex 0.95` Compact `Pco`/`Zstd` + `arrow/parquet 60`) using zero-sort per-signal Epoch scatter with exact `T0 Snapshot` carry-forward
-- **Storage Layout:** Flat 2-file-per-Epoch layout (`t0_snapshots/e=<k>.vortex`, `events/e=<k>.vortex`) with epoch-local `dt: UInt32 = (t - t_start) / tick_step` + `chunk_index.vortex` (`t_start`, `t_end`, `tick_step`, `has_x`, `has_z`, `first_x_time`)
-- **4-State Encoding:** IEEE 1800 `(aval, bval)` dual-plane (`val_u64`/`xz_u64` for `<= 64b`, `val_bin`/`xz_bin` for `> 64b`)
-- **Query Engine:** Embedded `DuckDB 2.0 LTS` (`INSTALL vortex; LOAD vortex;`)
-- **Verification & Baselines:** 1,000-probe differential bit-exactness gate (588 off-grid timestamps) vs. `wellen` FST + 4-baseline benchmark (`Parquet Zstd+DELTA`, `SQLite`, `FST`, `VCD`)
+## Architecture (`v2.1_ieee1800_hive`)
 
-## Headline Benchmark Results (`L_10M`: 10M Cycles, 233.7M Events)
+- **RTL Metadata (`src/slang_catalog.rs`):** `slang 12.2 --ast-json-source-info --ast-json-detailed-types` resolves deduplicated `InstanceBody` references, `GenerateBlockArray` scopes, and nested packed structs, skipping compile-time `VarType::Parameter` constants and assigning per-scope `module_id`s (`0` signals in fallback `module_id = 0`) → `signals.vortex` (`module_id`, `signal_id`, `bit_width`, `rtl_file`, `rtl_line`).
+- **True IEEE 1800 4-State ABI (`src/bitvec4.rs`):** Matches `vpi_user.h` (`s_vpi_vecval`) / SV DPI (`svLogicVecVal`) directly (`00=0`, `10=1`, `11=X`, `01=Z`) for zero-copy Stage 2 live simulator capture, with native `UInt64` columns for `<= 64b`, masked little-endian binary (`val_bin`/`xz_bin`) for `> 64b` (verified up to `2,048` bits), and a `has_x_wide` flag.
+- **Hive-Partitioned Flat Epoch Layout (`src/epoch_scatter.rs`, `src/vortex_io.rs`):**
+  - `t0_snapshots/e=<id>/0.vortex`: exact post-edge carry-forward state at `t_start` (`dt = 0`, `0.04%–0.44%` of disk).
+  - `events/e=<id>/0.vortex`: strictly `dt > 0` (`dt: UInt32 = (t - t_start) / tick_step` via per-epoch `gcd`), sorted by `(module_id, signal_id, dt)` and compressed with **Vortex Compact** (`Pco` + `Zstd` + `8,192`-row `ZonedLayout`).
+  - `chunk_index.vortex`: per-`(module_id, epoch_id)` pruning metadata (`t_start`, `t_end`, `tick_step`, `has_x`, `has_z`, `first_x_time`, `last_x_time`, `has_new_x`, `first_new_x_time`, `last_new_x_time`).
+- **Query Engine (`queries/`):** Embedded `DuckDB 2.0 LTS` (`LOAD vortex;`) — zero server daemon, zero commercial waveform licenses, `1–19 ms` cold/warm SQL including reset-straddling `Q3` (`has_new_x` skips persistent unreset datapath `X`s) and exact half-open `[dt, next_dt)` handshake stall spans (`Q4`).
 
-See full analysis and `v1 -> v2` disk ablation in [benchmark_report.md](benchmark_report.md) and raw data in [benchmark_results.json](benchmark_results.json).
+---
 
-| Metric (`L_10M`, `233.7M` events) | **Vortex Compact (`e=50k`)** | **Vortex Compact (`e=100k`)** | **Parquet `Zstd`+`DELTA` (`e=10k`)** | **SQLite (`BTTF`-style)** | **Raw `FST` (`wellen` Rust)** |
-|---|---:|---:|---:|---:|---:|
-| **Bit-Exactness (`1,000` probes on `S`)** | **1,000 / 1,000** | **1,000 / 1,000** | **1,000 / 1,000** | — | Oracle |
-| **Disk Size** | **368.9 MB** (`1.71×` FST) | **302.4 MB** (`1.40×` FST) | **298.7 MB** (`1.39×` FST) | `10.00 GB` (`46.4×` FST) | `215.6 MB` (`1.0×`) |
-| **Ingest Wall Time** | `55.0 s` | `51.8 s` | `49.8 s` | `164.0 s` | `23.1 s` *(load per run)* |
-| **Q1 Single-Signal `ASOF` (Warm)** | **3.0 ms** | **4.0 ms** | **3.0 ms** | `0.01 ms` | `0.001 ms` *(+23 s load)* |
-| **Q2 Full-Module `ASOF` (Warm)** | **9.0 ms** | **15.0 ms** | **5.0 ms** | `2.08 ms` | `0.25 ms` *(+23 s load)* |
-| **Q3 `first_X` Detection (Warm)** | **4.0 ms** | **5.0 ms** | **4.0 ms** | `14,093.5 ms` | `434.1 ms` *(+23 s load)* |
-| **Q4 `mem_valid && !mem_ready` (`ASOF JOIN`)** | **5.0 ms** | **7.0 ms** | **3.0 ms** | `8.44 ms` | `14.67 ms` *(+23 s load)* |
+## Benchmarked Silicon Targets
 
-## Large-Core Scaling (`VeeR EH1` CoreMark: `10,147` Signals, `1,288` Modules, `255.8M` Events)
+| Tier | Target RTL | Simulator | Signals / Scopes | `slang` Match | Stimulus & Trace Scale |
+|---|---|---|---|---:|---|
+| **1** | **`PicoRV32`** (`RV32IM`) | `iverilog 13.0` (**4-state**) | `329` / `4` | `86.0%` | Looping SRAM firmware, `mem_ready` stalls, `128b` bus, high-Z window, `X` fault @ 85% → **`10M` cyc (`233.7M` ev, `215.6 MB` FST)** |
+| **2** | **`OpenHW CV32E40P` 8-Core** (`RV32IM`) | `sv2v` + `iverilog 13.0` (**4-state**) | `10,474` / `1,257` (`≤2,048b`) | `87.6%` | 8× cores running `MUL`/`DIVU`/`SW`/`LW`, OBI stalls, **unreset `64b` datapath holding static `X`**, `32b` high-Z bus, post-reset `32'hDEAD_XXXX` load fault propagating across 15 RTL modules → **`100k` cyc (`69.5M` 4-state ev, `44.9 MB` FST)** |
+| **3** | **`CHIPS Alliance VeeR EH1`** (`RV32IMC`) | `Verilator 5.054` (2-state) | `10,147` / `3,230` (`≤164b`) | **`98.96%`** | Silicon-proven 9-stage dual-issue core running **CoreMark (`cmark.hex`)** across IFU/DEC/EXU/LSU & AXI4 → **`500k` cyc (`255.8M` ev, `162.1 MB` FST)** |
+| **4** | **`PULP RedMulE` NPU** (`64` FP16 PEs) | `Verilator 5.054` (2-state) | `46,738` / `2,546` (`≤412b`) | **`98.34%`** | 8×8 FPNew FP16 FMA array + `288b` TCDM streamer executing 80 continuous `32×32×32` FP16 GEMMs → **`50k` cyc (`326.6M` ev, `433.9 MB` FST)** |
 
-See Section 7 of [benchmark_report.md](benchmark_report.md) and [veer_benchmark_results.json](veer_benchmark_results.json).
+---
 
-| Engine (`VeeR_500k`, `500k` cycles) | Disk Size | Ratio vs. `FST` | Cold Load | `Q1` Single `ASOF` (Warm) | `Q2` Module `ASOF` (`248` sigs) | `Q3` Full-Core `first_X` (`10k` sigs) | `Q4` AXI4 `ASOF JOIN` |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| **Raw `FST` (`wellen` Rust)** | `162.1 MB` | `1.00×` | **`16.33 s`** | `0.0006 ms` *(+16.3 s)* | `0.09 ms` *(+16.3 s)* | **`2,776.8 ms`** *(+16.3 s)* | `0.44 ms` *(+16.3 s)* |
-| **Vortex Compact (`e=10k`)** | `326.5 MB` | `2.01×` | **`0 s`** | **`4.0 ms`** | **`10.0 ms`** | **`1.0 ms`** | **`5.0 ms`** |
-| **Vortex Compact (`e=50k`)** | **`271.5 MB`** | **`1.67×`** | **`0 s`** | **`8.0 ms`** | **`12.0 ms`** | **`1.0 ms`** | **`8.0 ms`** |
-| **Parquet `Zstd`+`DELTA` (`e=10k`)** | **`185.4 MB`** | **`1.14×`** | **`0 s`** | `6.0 ms` | `24.0 ms` | `1.0 ms` | `6.0 ms` |
-| **Parquet `Zstd`+`DELTA` (`e=50k`)** | **`167.7 MB`** | **`1.03×`** | **`0 s`** | `13.0 ms` | `18.0 ms` | `1.0 ms` | `13.0 ms` |
+## Headline Results: Vortex Compact vs. Raw `FST` (`wellen`)
 
-## AI Accelerator Scaling (`PULP RedMulE` FP16 GEMM: `46,738` Signals, `2,103` Modules, `326.6M` Events)
+**Verification Gate:** **`4,000 / 4,000` bit-exact differential `ASOF` probes (0 mismatches)** — `1,000` per target against `wellen` FST (including `588` off-grid timestamps and `2,048b` wide buses), plus **100% exact Q3 & Q4 parity** against `wellen` FST across all 4 targets.
 
-See Section 8–9 of [benchmark_report.md](benchmark_report.md) and [redmule_benchmark_results.json](redmule_benchmark_results.json).
+| Workload | Engine | Disk Size | vs. `FST` | Cold Load / Ingest | `Q1` Single `ASOF` (Cold/Warm) | `Q2` Module Dump (Cold/Warm) | `Q3` `first_X` / `first_new_x` (Cold/Warm) | `Q4` Handshake Stalls (Cold/Warm) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| **`PicoRV32` `10M`** *(4-state, 233.7M ev)* | Raw `FST` | `215.6 MB` | `1.00×` | `23.1 s` *(per open)* | `23,061` / `0.001 ms` | `23,061` / `0.25 ms` | `23,495` / `434.1 ms` | `23,075` / `14.7 ms` |
+| | **Vortex (`e=50k` / `100k`)** | **`368.9` / `302.4 MB`** | **`1.71×` / `1.40×`** | `55.0` / `51.8 s` *(once)* | **`15` / `3 ms`** | **`9` / `9 ms`** | **`7` / `4 ms`** *(109× warm)* | **`5` / `5 ms`** |
+| **`CV32E40P` 8c `100k`** *(4-state, 69.5M ev)* | Raw `FST` | `44.9 MB` | `1.00×` | `7.78 s` *(per open)* | `7,784` / `0.001 ms` | `7,784` / `0.01 ms` | **`8,514` / `729.9 ms`** | `7,786` / `1.92 ms` |
+| | **Vortex (`e=10k`)** | `156.2 MB` | `3.48×` | `14.8 s` *(once)* | **`7` / `5 ms`** | **`8` / `6 ms`** | **`8` / `8 ms`** *(91× warm)* | **`7` / `6 ms`** |
+| | **Vortex (`e=50k`)** | **`122.4 MB`** | **`2.72×`** | `15.8 s` *(once)* | **`15` / `8 ms`** | **`15` / `11 ms`** | **`14` / `10 ms`** *(73× warm)* | **`10` / `9 ms`** |
+| **`VeeR EH1` `500k`** *(2-state, 255.8M ev)* | Raw `FST` | `162.1 MB` | `1.00×` | `16.33 s` *(per open)* | `16,332` / `0.001 ms` | `16,332` / `0.09 ms` | **`19,109` / `2,776.8 ms`** | `16,332` / `0.44 ms` |
+| | **Vortex (`e=50k`)** | **`270.2 MB`** | **`1.67×`** | `51.3 s` *(once)* | **`17` / `7 ms`** | **`14` / `11 ms`** | **`2` / `1 ms`** *(2-state prune)* | **`11` / `8 ms`** |
+| **`PULP RedMulE` `50k`** *(2-state, 326.6M ev)* | Raw `FST` | `433.9 MB` | `1.00×` | `26.27 s` *(per open)* | `26,269` / `0.0001 ms` | `26,269` / `0.02 ms` | **`29,161` / `2,892.6 ms`** | `26,269` / `0.02 ms` |
+| | **Vortex (`e=5k`)** | **`491.0 MB`** | **`1.13×`** | `110.5 s` *(once)* | **`19` / `7 ms`** | **`14` / `10 ms`** | **`2` / `1 ms`** *(2-state prune)* | **`11` / `7 ms`** |
 
-| Engine (`RedMulE_50k`, `50k` cycles, 64 FP16 FMA PEs) | Disk Size | Ratio vs. `FST` | Cold Load | `Q1` Single `ASOF` (Warm) | `Q2` PE FMA `ASOF` (`~60` sigs) | `Q3` Full-NPU `first_X` (`46.7k` sigs) | `Q4` TCDM `ASOF JOIN` |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| **Raw `FST` (`wellen` Rust)** | `433.9 MB` | `1.00×` | **`26.27 s`** | `0.0001 ms` *(+26.3 s)* | `0.02 ms` *(+26.3 s)* | **`2,892.6 ms`** *(+26.3 s)* | `0.02 ms` *(+26.3 s)* |
-| **Vortex Compact (`e=2k`)** | **`504.2 MB`** | **`1.16×`** | **`0 s`** | **`5.0 ms`** | **`10.0 ms`** | **`1.0 ms`** | **`5.0 ms`** |
-| **Vortex Compact (`e=5k`)** | **`489.3 MB`** | **`1.13×`** | **`0 s`** | **`8.0 ms`** | **`11.0 ms`** | **`1.0 ms`** | **`7.0 ms`** |
-| **Parquet `Zstd`+`DELTA` (`e=2k`)** | `514.1 MB` | `1.18×` | **`0 s`** | `7.0 ms` | `11.0 ms` | `1.0 ms` | `6.0 ms` |
-| **Parquet `Zstd`+`DELTA` (`e=5k`)** | `480.9 MB` | `1.11×` | **`0 s`** | `14.0 ms` | `17.0 ms` | `1.0 ms` | `12.0 ms` |
+- **Key 4-state `CV32E40P` findings:**
+  - Even with an unreset `64b` datapath holding static `X` across 100% of epochs, `has_new_x` (`non-X → X`) pruned **`99.69%`** of chunks (`13,784 / 13,827`) and pinpointed the injected post-reset fault (`core[2].data_rdata` at `850.275 µs`) in **`8 ms`** vs. `730 ms` warm / `8.5 s` cold FST.
+  - Real 4-state `X`-propagation across 15 modules did **not** bloat Vortex Compact: faulted Epoch `8` (`12 MB`) compressed slightly *smaller* than clean Epochs `1–7` (`13–16 MB`).
+- Raw benchmark JSONs: [benchmark_results.json](benchmark_results.json), [cv32e40p_benchmark_results.json](cv32e40p_benchmark_results.json), [veer_benchmark_results.json](veer_benchmark_results.json), [redmule_benchmark_results.json](redmule_benchmark_results.json).
+
+---
 
 ## Reproducing All Results (One Command)
 
-Anyone cloning this repository on macOS (Homebrew) or Linux can reproduce all 3 hardware tiers (`PicoRV32`, `VeeR EH1`, `PULP RedMulE`) end-to-end:
+Anyone cloning this repository on macOS (Homebrew) or Linux can reproduce all 4 hardware tiers end-to-end:
 
 ```bash
 git clone https://github.com/yashinovsky/tracedb-stage1.git
 cd tracedb-stage1
 
 # Full reproduction: installs tools & DuckDB vortex extension, builds Rust CLI,
-# clones RTL fixtures, generates traces & slang ASTs, verifies 3,000 probes,
+# clones RTL fixtures, generates traces & slang ASTs, verifies 4,000 probes,
 # and runs all benchmark suites.
 ./scripts/reproduce_all.sh
 
 # Or run a single target / faster mode:
-./scripts/reproduce_all.sh picorv32 --skip-sqlite
-./scripts/reproduce_all.sh veer --skip-setup
+./scripts/reproduce_all.sh cv32e40p --skip-setup
+./scripts/reproduce_all.sh picorv32 --skip-setup --quick
+./scripts/reproduce_all.sh veer --skip-setup --quick
 ./scripts/reproduce_all.sh redmule --skip-setup --quick
 ```
 
@@ -71,13 +72,15 @@ cd tracedb-stage1
 
 | Script | Purpose |
 |---|---|
-| `scripts/setup_env.sh` | Installs `duckdb` (2.0+), `icarus-verilog`, `svlang` (`slang`), `verilator`, `bender`, `lz4`, DuckDB `vortex` extension, builds `target/release/tracedb-stage1`, and runs the Phase 0 Hello Vortex smoke test |
-| `scripts/fetch_fixtures.sh [all\|picorv32\|veer\|redmule]` | Clones `YosysHQ/picorv32`, `chipsalliance/Cores-VeeR-EH1`, and `pulp-platform/redmule` (+ `bender checkout`) |
+| `scripts/setup_env.sh` | Installs `duckdb` (2.0+), `icarus-verilog`, `sv2v`, `svlang` (`slang`), `verilator`, `bender`, `lz4`, DuckDB `vortex` extension, builds `target/release/tracedb-stage1`, and runs the Phase 0 Hello Vortex smoke test |
+| `scripts/fetch_fixtures.sh [all\|picorv32\|cv32e40p\|veer\|redmule]` | Clones `YosysHQ/picorv32`, `openhwgroup/cv32e40p`, `chipsalliance/Cores-VeeR-EH1`, and `pulp-platform/redmule` (+ `bender checkout`) |
 | `scripts/gen_traces_picorv32.sh [--quick]` | Elaborates `PicoRV32` with `slang` and runs 4-state `iverilog` (`100k` / `1M` / `10M` cycles) |
+| `scripts/gen_traces_cv32e40p.sh [--quick]` | Converts `CV32E40P` via `sv2v`, elaborates original `.sv` with `slang`, and runs 8-core 4-state `iverilog` (`20k` / `100k` cycles) |
 | `scripts/gen_traces_veer.sh [--quick]` | Runs `veer.config`, elaborates `VeeR EH1` with `slang`, builds Verilator FST/VCD, runs CoreMark (`100k` / `500k` cycles) |
-| `scripts/gen_traces_redmule.sh [--quick]` | Generates Bender filelist, elaborates `RedMulE` with `slang`, builds Verilator FST/VCD, runs `32x32x32` FP16 GEMMs (`10k` / `50k` cycles) |
-| `scripts/verify_all.sh [all\|picorv32\|veer\|redmule]` | Mandatory 1,000-probe bit-exactness verification gate (DuckDB `read_vortex()` vs. `wellen` FST oracle) |
-| `scripts/run_bench.py` | `PicoRV32` 4-baseline (`Vortex`, `Parquet`, `SQLite`, `FST`/`VCD`) + `epoch_size` sweep (`--skip-sqlite` optional) |
-| `scripts/run_bench_veer.py` | `VeeR EH1` CoreMark (`100k` + `500k`) benchmark (`VCD`, `FST`, `Vortex`, `Parquet`) |
-| `scripts/run_bench_redmule.py` | `PULP RedMulE` FP16 GEMM (`10k` + `50k`) benchmark (`VCD`, `FST`, `Vortex`, `Parquet`) |
+| `scripts/gen_traces_redmule.sh [--quick]` | Generates Bender filelist, elaborates `RedMulE` with `slang`, builds Verilator FST/VCD, runs `32×32×32` FP16 GEMMs (`10k` / `50k` cycles) |
+| `scripts/verify_all.sh [all\|picorv32\|cv32e40p\|veer\|redmule]` | Mandatory 1,000-probe bit-exactness verification gate per target (DuckDB `read_vortex()` vs. `wellen` FST oracle) |
+| `scripts/run_bench.py` | `PicoRV32` benchmark (`Vortex Compact/Default` vs. `FST`/`VCD`) + `epoch_size` sweep |
+| `scripts/run_bench_cv32e40p.py` | 4-state 8-core `CV32E40P` benchmark (`Vortex Compact` vs. 4-state `FST`, `has_new_x` pruning & OBI stall parity) |
+| `scripts/run_bench_veer.py` | `VeeR EH1` CoreMark (`100k` + `500k`) benchmark (`Vortex` vs. `FST`/`VCD`) |
+| `scripts/run_bench_redmule.py` | `PULP RedMulE` FP16 GEMM (`10k` + `50k`) benchmark (`Vortex` vs. `FST`/`VCD`) |
 | `scripts/reproduce_all.sh` | Top-level orchestrator chaining setup, fixtures, traces, verification, and benchmarks |

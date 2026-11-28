@@ -9,7 +9,6 @@ use std::path::PathBuf;
 use anyhow::Result;
 use clap::{Parser, Subcommand, ValueEnum};
 
-use crate::baselines::sqlite_io::export_sqlite;
 use crate::baselines::wellen_oracle::{bench_wellen, generate_probes};
 use crate::epoch_scatter::{VortexCompression, run_ingest};
 
@@ -40,15 +39,6 @@ enum Command {
         out_dir: PathBuf,
         #[arg(long, value_enum, default_value_t = CliCompression::Compact)]
         compression: CliCompression,
-    },
-    /// Export the BTTF-style normalized SQLite baseline database
-    ExportSqlite {
-        #[arg(long)]
-        waveform: PathBuf,
-        #[arg(long)]
-        slang_json: PathBuf,
-        #[arg(long)]
-        out_db: PathBuf,
     },
     /// Generate N deterministic random ASOF ground-truth probes from wellen FST
     GenProbes {
@@ -105,17 +95,6 @@ async fn main() -> Result<()> {
             };
             let manifest = run_ingest(&waveform, &slang_json, epoch_size, &out_dir, comp).await?;
             println!("{}", serde_json::to_string_pretty(&manifest)?);
-        }
-        Command::ExportSqlite {
-            waveform,
-            slang_json,
-            out_db,
-        } => {
-            let st = export_sqlite(&waveform, &slang_json, &out_db)?;
-            println!(
-                "SQLite wrote {} events ({} bytes) in {} ms",
-                st.total_events, st.db_bytes, st.wall_ms
-            );
         }
         Command::GenProbes {
             waveform,

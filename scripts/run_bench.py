@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
-"""Stage 1 benchmark harness (Vortex Compact/Default vs SQLite vs FST/VCD) on PicoRV32."""
-import argparse
+"""Stage 1 benchmark harness (Vortex Compact/Default vs Raw FST/VCD) on PicoRV32."""
 import json
 import os
-import sqlite3
 import statistics
 import subprocess
 import time
@@ -185,70 +183,6 @@ def time_duckdb_queries(store_dir: Path, target_mod: int, target_sig: int,
     return results
 
 
-def time_sqlite_queries(db_path: Path, target_mod: int, target_sig: int,
-                        target_t: int, min_x_t: int, q4_t_start: int, q4_t_end: int) -> dict:
-    conn = sqlite3.connect(str(db_path))
-    cur = conn.cursor()
-
-    def measure(fn, runs=5):
-        t0 = time.perf_counter()
-        fn()
-        cold = (time.perf_counter() - t0) * 1000.0
-        warms = []
-        for _ in range(runs):
-            t1 = time.perf_counter()
-            fn()
-            warms.append((time.perf_counter() - t1) * 1000.0)
-        return {
-            "cold_ms": round(cold, 2),
-            "warm_median_ms": round(statistics.median(warms), 2),
-            "warm_p95_ms": round(max(warms), 2),
-        }
-
-    q1 = measure(lambda: cur.execute(
-        "SELECT t, val_u64, xz_u64 FROM events WHERE signal_id=? AND t<=? ORDER BY t DESC LIMIT 1",
-        (target_sig, target_t),
-    ).fetchone())
-
-    mod_sigs = [r[0] for r in cur.execute("SELECT signal_id FROM signals WHERE module_id=?", (target_mod,)).fetchall()]
-    def run_q2():
-        out = []
-        for sid in mod_sigs:
-            out.append(cur.execute(
-                "SELECT t, val_u64, xz_u64 FROM events WHERE signal_id=? AND t<=? ORDER BY t DESC LIMIT 1",
-                (sid, target_t),
-            ).fetchone())
-        return out
-    q2 = measure(run_q2)
-
-    q3 = measure(lambda: cur.execute(
-        "SELECT signal_id, MIN(t) FROM events WHERE t>=? AND (xz_u64 & val_u64) <> 0",
-        (min_x_t,),
-    ).fetchone(), runs=3)
-
-    v_id = cur.execute("SELECT signal_id FROM signals WHERE module_id=? AND signal_name='mem_valid'", (target_mod,)).fetchone()
-    r_id = cur.execute("SELECT signal_id FROM signals WHERE module_id=? AND signal_name='mem_ready'", (target_mod,)).fetchone()
-    def run_q4():
-        if not v_id or not r_id:
-            return 0
-        vs = cur.execute("SELECT t, val_u64 FROM events WHERE signal_id=? AND t>=? AND t<?", (v_id[0], q4_t_start, q4_t_end)).fetchall()
-        cnt = 0
-        for t, v in vs:
-            if v == 1:
-                rr = cur.execute("SELECT val_u64 FROM events WHERE signal_id=? AND t<=? ORDER BY t DESC LIMIT 1", (r_id[0], t)).fetchone()
-                if not rr or rr[0] == 0:
-                    cnt += 1
-        return cnt
-    q4 = measure(run_q4, runs=3)
-    conn.close()
-    return {
-        "q1_asof_single": q1,
-        "q2_asof_module": q2,
-        "q3_first_x": q3,
-        "q4_stall_asof_join": q4,
-    }
-
-
 def lookup_target_ids(store_dir: Path) -> tuple[int, int]:
     env = os.environ.copy()
     env["HOME"] = DUCK_HOME
@@ -262,15 +196,6 @@ def lookup_target_ids(store_dir: Path) -> tuple[int, int]:
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--skip-sqlite", action="store_true", help="Reuse cached SQLite & wellen baselines from benchmark_results.json")
-    args = parser.parse_args()
-
-    prev = {}
-    prev_path = ROOT / "benchmark_results.json"
-    if args.skip_sqlite and prev_path.exists():
-        prev = json.loads(prev_path.read_text())
-
     workloads = [
         ("S_100k", ROOT / "traces/picorv32_s.fst", ROOT / "traces/picorv32_s.vcd", 100_000, 85_000),
         ("M_1M",   ROOT / "traces/picorv32_m.fst", ROOT / "traces/picorv32_m.vcd", 1_000_000, 850_000),
@@ -283,7 +208,7 @@ def main():
         if not fst_path.exists():
             print(f"Skipping {name} (missing {fst_path})")
             continue
-        print(f"\n=== Benchmarking {name} ({cycles:,} cycles, v2_dt_u32) ===", flush=True)
+        print(f"\n=== Benchmarking {name} ({cycles:,} cycles, v2.1_ieee1800_hive) ===", flush=True)
         epoch_size = 10_000 * PS_PER_CYCLE
         target_cycle = int(cycles * 0.4182)
         target_t = target_cycle * PS_PER_CYCLE
@@ -296,7 +221,6 @@ def main():
 
         vtx_c_dir = ROOT / f"out/{name}_v2_vortex_compact_e10k"
         vtx_d_dir = ROOT / f"out/{name}_v2_vortex_default_e10k"
-        db_path = ROOT / f"out/{name}.sqlite"
 
         # 1. Vortex Compact ingest (Pco + Zstd + dt_u32)
         vtx_c_out, _ = run_cmd([str(BIN), "ingest", "--waveform", str(fst_path), "--slang-json", str(AST),
@@ -318,33 +242,17 @@ def main():
         vtx_c_q = time_duckdb_queries(vtx_c_dir, target_mod, target_sig, target_t, epoch_id, min_x_t, x_epoch, q4_epoch)
         vtx_d_q = time_duckdb_queries(vtx_d_dir, target_mod, target_sig, target_t, epoch_id, min_x_t, x_epoch, q4_epoch)
 
-        prev_w = prev.get("workloads", {}).get(name, {})
-        if args.skip_sqlite and prev_w:
-            wfst = prev_w.get("wellen_fst")
-            wvcd = prev_w.get("wellen_vcd")
-            vcd_bytes = prev_w.get("vcd_bytes")
-            sql_info = prev_w.get("sqlite")
-        else:
-            wfst_out, _ = run_cmd([str(BIN), "bench-wellen", "--waveform", str(fst_path), "--slang-json", str(AST),
+        wfst_out, _ = run_cmd([str(BIN), "bench-wellen", "--waveform", str(fst_path), "--slang-json", str(AST),
+                               "--target-t", str(target_t), "--min-x-t", str(min_x_t),
+                               "--q4-t-start", str(q4_t_start), "--q4-t-end", str(q4_t_end)])
+        wfst = json.loads(wfst_out)
+        wvcd, vcd_bytes = None, None
+        if vcd_path and vcd_path.exists():
+            vcd_bytes = vcd_path.stat().st_size
+            wvcd_out, _ = run_cmd([str(BIN), "bench-wellen", "--waveform", str(vcd_path), "--slang-json", str(AST),
                                    "--target-t", str(target_t), "--min-x-t", str(min_x_t),
                                    "--q4-t-start", str(q4_t_start), "--q4-t-end", str(q4_t_end)])
-            wfst = json.loads(wfst_out)
-            wvcd, vcd_bytes = None, None
-            if vcd_path and vcd_path.exists():
-                vcd_bytes = vcd_path.stat().st_size
-                wvcd_out, _ = run_cmd([str(BIN), "bench-wellen", "--waveform", str(vcd_path), "--slang-json", str(AST),
-                                       "--target-t", str(target_t), "--min-x-t", str(min_x_t),
-                                       "--q4-t-start", str(q4_t_start), "--q4-t-end", str(q4_t_end)])
-                wvcd = json.loads(wvcd_out)
-            sql_out, sql_ms = run_cmd([str(BIN), "export-sqlite", "--waveform", str(fst_path),
-                                       "--slang-json", str(AST), "--out-db", str(db_path)])
-            sql_q = time_sqlite_queries(db_path, target_mod, target_sig, target_t, min_x_t, q4_t_start, q4_t_end)
-            sql_info = {
-                "ingest_ms": round(sql_ms, 1),
-                "bytes": db_path.stat().st_size,
-                "queries": sql_q,
-                "stdout": sql_out.strip(),
-            }
+            wvcd = json.loads(wvcd_out)
 
         fst_bytes = fst_path.stat().st_size
         mb = fst_bytes / (1024 * 1024)
@@ -371,7 +279,6 @@ def main():
                 "match_ratio": round(vtx_d_manifest["match_ratio"], 4),
                 "queries": vtx_d_q,
             },
-            "sqlite": sql_info,
             "wellen_fst": wfst,
             "wellen_vcd": wvcd,
         }
