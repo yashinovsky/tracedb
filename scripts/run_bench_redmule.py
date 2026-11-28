@@ -8,10 +8,12 @@ import subprocess
 import time
 from pathlib import Path
 
-ROOT = Path("/Users/benny/experiments/eda/tracedb-stage1")
+ROOT = Path(__file__).resolve().parent.parent
 BIN = ROOT / "target/release/tracedb-stage1"
 AST = ROOT / "out/redmule_build/redmule_ast.json"
-DUCK_HOME = str(ROOT)
+DUCK_HOME = os.environ.get("DUCKDB_HOME") or (
+    str(ROOT) if (ROOT / ".duckdb").exists() else os.path.expanduser("~")
+)
 TICKS_PER_CYCLE = 10  # Verilator tb advances main_time += 5 per half-cycle -> 10 per cycle
 
 # Q1/Q2: PE(3,4) FP16 FMA datapath (~60 signals out of 46,738 = 0.13% selectivity!)

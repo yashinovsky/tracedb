@@ -9,10 +9,12 @@ import subprocess
 import time
 from pathlib import Path
 
-ROOT = Path("/Users/benny/experiments/eda/tracedb-stage1")
+ROOT = Path(__file__).resolve().parent.parent
 BIN = ROOT / "target/release/tracedb-stage1"
 AST = ROOT / "fixtures/picorv32_ast.json"
-DUCK_HOME = str(ROOT)
+DUCK_HOME = os.environ.get("DUCKDB_HOME") or (
+    str(ROOT) if (ROOT / ".duckdb").exists() else os.path.expanduser("~")
+)
 PS_PER_CYCLE = 10_000  # 10ns clock @ 1ps timescale
 
 

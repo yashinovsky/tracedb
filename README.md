@@ -48,46 +48,36 @@ See Section 8–9 of [benchmark_report.md](benchmark_report.md) and [redmule_ben
 | **Parquet `Zstd`+`DELTA` (`e=2k`)** | `514.1 MB` | `1.18×` | **`0 s`** | `7.0 ms` | `11.0 ms` | `1.0 ms` | `6.0 ms` |
 | **Parquet `Zstd`+`DELTA` (`e=5k`)** | `480.9 MB` | `1.11×` | **`0 s`** | `14.0 ms` | `17.0 ms` | `1.0 ms` | `12.0 ms` |
 
-## Quick Start
+## Reproducing All Results (One Command)
 
-### 1. Prerequisites
+Anyone cloning this repository on macOS (Homebrew) or Linux can reproduce all 3 hardware tiers (`PicoRV32`, `VeeR EH1`, `PULP RedMulE`) end-to-end:
+
 ```bash
-brew install duckdb icarus-verilog svlang
-duckdb -c "INSTALL vortex; LOAD vortex;"
-git clone https://github.com/YosysHQ/picorv32.git fixtures/picorv32
+git clone https://github.com/yashinovsky/tracedb-stage1.git
+cd tracedb-stage1
+
+# Full reproduction: installs tools & DuckDB vortex extension, builds Rust CLI,
+# clones RTL fixtures, generates traces & slang ASTs, verifies 3,000 probes,
+# and runs all benchmark suites.
+./scripts/reproduce_all.sh
+
+# Or run a single target / faster mode:
+./scripts/reproduce_all.sh picorv32 --skip-sqlite
+./scripts/reproduce_all.sh veer --skip-setup
+./scripts/reproduce_all.sh redmule --skip-setup --quick
 ```
 
-### 2. Generate `slang` AST & 4-State `PicoRV32` Traces
-```bash
-slang --top tb_bench --ast-json fixtures/picorv32_ast.json \
-  --ast-json-source-info --ast-json-detailed-types \
-  fixtures/picorv32/picorv32.v fixtures/tb_bench.v
+### Script Reference (`scripts/`)
 
-mkdir -p traces
-iverilog -g2012 -o traces/sim.vvp fixtures/picorv32/picorv32.v fixtures/tb_bench.v
-vvp traces/sim.vvp -fst +CYCLES=100000   +X_FAULT_CYCLE=85000   +DUMP_FILE=traces/picorv32_s.fst
-vvp traces/sim.vvp -fst +CYCLES=1000000  +X_FAULT_CYCLE=850000  +DUMP_FILE=traces/picorv32_m.fst
-vvp traces/sim.vvp -fst +CYCLES=10000000 +X_FAULT_CYCLE=8500000 +DUMP_FILE=traces/picorv32_l.fst
-```
-
-### 3. Build, Test, Verify & Benchmark
-```bash
-cargo test
-cargo build --release
-
-# Ingest Workload S with Vortex Compact + epoch-local dt_u32 and verify 1,000 probes vs wellen FST
-./target/release/tracedb-stage1 ingest \
-  --waveform traces/picorv32_s.fst \
-  --slang-json fixtures/picorv32_ast.json \
-  --epoch-size 100000000 \
-  --out-dir out/S_verify_vortex \
-  --format vortex --compression compact
-./target/release/tracedb-stage1 gen-probes \
-  --waveform traces/picorv32_s.fst \
-  --slang-json fixtures/picorv32_ast.json \
-  --epoch-size 100000000 --num-probes 1000 --out-json out/probes_s.json
-python3 scripts/verify_probes.py out/S_verify_vortex out/probes_s.json "$PWD"
-
-# Run full benchmark + epoch_size sweep
-python3 scripts/run_bench.py --skip-sqlite
-```
+| Script | Purpose |
+|---|---|
+| `scripts/setup_env.sh` | Installs `duckdb` (2.0+), `icarus-verilog`, `svlang` (`slang`), `verilator`, `bender`, `lz4`, DuckDB `vortex` extension, builds `target/release/tracedb-stage1`, and runs the Phase 0 Hello Vortex smoke test |
+| `scripts/fetch_fixtures.sh [all\|picorv32\|veer\|redmule]` | Clones `YosysHQ/picorv32`, `chipsalliance/Cores-VeeR-EH1`, and `pulp-platform/redmule` (+ `bender checkout`) |
+| `scripts/gen_traces_picorv32.sh [--quick]` | Elaborates `PicoRV32` with `slang` and runs 4-state `iverilog` (`100k` / `1M` / `10M` cycles) |
+| `scripts/gen_traces_veer.sh [--quick]` | Runs `veer.config`, elaborates `VeeR EH1` with `slang`, builds Verilator FST/VCD, runs CoreMark (`100k` / `500k` cycles) |
+| `scripts/gen_traces_redmule.sh [--quick]` | Generates Bender filelist, elaborates `RedMulE` with `slang`, builds Verilator FST/VCD, runs `32x32x32` FP16 GEMMs (`10k` / `50k` cycles) |
+| `scripts/verify_all.sh [all\|picorv32\|veer\|redmule]` | Mandatory 1,000-probe bit-exactness verification gate (DuckDB `read_vortex()` vs. `wellen` FST oracle) |
+| `scripts/run_bench.py` | `PicoRV32` 4-baseline (`Vortex`, `Parquet`, `SQLite`, `FST`/`VCD`) + `epoch_size` sweep (`--skip-sqlite` optional) |
+| `scripts/run_bench_veer.py` | `VeeR EH1` CoreMark (`100k` + `500k`) benchmark (`VCD`, `FST`, `Vortex`, `Parquet`) |
+| `scripts/run_bench_redmule.py` | `PULP RedMulE` FP16 GEMM (`10k` + `50k`) benchmark (`VCD`, `FST`, `Vortex`, `Parquet`) |
+| `scripts/reproduce_all.sh` | Top-level orchestrator chaining setup, fixtures, traces, verification, and benchmarks |

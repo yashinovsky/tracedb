@@ -8,10 +8,12 @@ import subprocess
 import time
 from pathlib import Path
 
-ROOT = Path("/Users/benny/experiments/eda/tracedb-stage1")
+ROOT = Path(__file__).resolve().parent.parent
 BIN = ROOT / "target/release/tracedb-stage1"
 AST = ROOT / "out/veer_build/veer_ast.json"
-DUCK_HOME = str(ROOT)
+DUCK_HOME = os.environ.get("DUCKDB_HOME") or (
+    str(ROOT) if (ROOT / ".duckdb").exists() else os.path.expanduser("~")
+)
 TICKS_PER_CYCLE = 10  # Verilator tb advances main_time += 5 per half-cycle -> 10 per cycle
 
 TARGET_SIG_NAME = "lsu_axi_arvalid"
