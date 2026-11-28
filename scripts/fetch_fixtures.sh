@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Clone the open-source RTL repositories for all benchmark targets (idempotent).
-# Usage: ./scripts/fetch_fixtures.sh [all|picorv32|veer|redmule]
+# Usage: ./scripts/fetch_fixtures.sh [all|picorv32|cv32e40p|veer|redmule]
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -37,17 +37,28 @@ fetch_redmule() {
   bender --dir "$ROOT/fixtures/redmule" checkout
 }
 
+fetch_cv32e40p() {
+  if [[ -d "$ROOT/fixtures/cv32e40p/.git" ]]; then
+    echo "  [ok] fixtures/cv32e40p already cloned"
+  else
+    echo "  [clone] openhwgroup/cv32e40p -> fixtures/cv32e40p"
+    git clone --depth 1 https://github.com/openhwgroup/cv32e40p.git "$ROOT/fixtures/cv32e40p"
+  fi
+}
+
 case "$TARGET" in
   all)
     fetch_picorv32
+    fetch_cv32e40p
     fetch_veer
     fetch_redmule
     ;;
   picorv32) fetch_picorv32 ;;
+  cv32e40p) fetch_cv32e40p ;;
   veer)     fetch_veer ;;
   redmule)  fetch_redmule ;;
   *)
-    echo "Usage: $0 [all|picorv32|veer|redmule]" >&2
+    echo "Usage: $0 [all|picorv32|cv32e40p|veer|redmule]" >&2
     exit 2
     ;;
 esac

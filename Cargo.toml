@@ -13,5 +13,4 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs"] }
 vortex = { version = "0.95.0", features = ["files", "tokio", "zstd"] }
 wellen = "0.25.7"
 rand = "0.9"
-parquet = "60"
 arrow = "60"

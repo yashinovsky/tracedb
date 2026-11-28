@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run the mandatory 1,000-probe differential bit-exactness verification gate
 # (DuckDB 2.0 read_vortex() ASOF vs wellen FST oracle) across targets.
-# Usage: ./scripts/verify_all.sh [all|picorv32|veer|redmule]
+# Usage: ./scripts/verify_all.sh [all|picorv32|cv32e40p|veer|redmule]
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -36,7 +36,7 @@ verify_target() {
     --slang-json "$ast" \
     --epoch-size "$epoch_size" \
     --out-dir "$store" \
-    --format vortex --compression compact >/dev/null
+    --compression compact >/dev/null
   "$BIN" gen-probes \
     --waveform "$fst" \
     --slang-json "$ast" \
@@ -48,12 +48,16 @@ verify_target() {
 
 case "$TARGET" in
   all)
-    verify_target picorv32 "$ROOT/traces/picorv32_s.fst" "$ROOT/fixtures/picorv32_ast.json" 100000000
-    verify_target veer     "$ROOT/traces/veer_100k.fst"  "$ROOT/out/veer_build/veer_ast.json" 100000
-    verify_target redmule  "$ROOT/traces/redmule_10k.fst" "$ROOT/out/redmule_build/redmule_ast.json" 20000
+    verify_target picorv32 "$ROOT/traces/picorv32_s.fst"   "$ROOT/fixtures/picorv32_ast.json" 100000000
+    verify_target cv32e40p "$ROOT/traces/cv32e40p_20k.fst" "$ROOT/out/cv32e40p_build/cv32e40p_ast.json" 20000000
+    verify_target veer     "$ROOT/traces/veer_100k.fst"    "$ROOT/out/veer_build/veer_ast.json" 100000
+    verify_target redmule  "$ROOT/traces/redmule_10k.fst"  "$ROOT/out/redmule_build/redmule_ast.json" 20000
     ;;
   picorv32)
     verify_target picorv32 "$ROOT/traces/picorv32_s.fst" "$ROOT/fixtures/picorv32_ast.json" 100000000
+    ;;
+  cv32e40p)
+    verify_target cv32e40p "$ROOT/traces/cv32e40p_20k.fst" "$ROOT/out/cv32e40p_build/cv32e40p_ast.json" 20000000
     ;;
   veer)
     verify_target veer "$ROOT/traces/veer_100k.fst" "$ROOT/out/veer_build/veer_ast.json" 100000
@@ -62,7 +66,7 @@ case "$TARGET" in
     verify_target redmule "$ROOT/traces/redmule_10k.fst" "$ROOT/out/redmule_build/redmule_ast.json" 20000
     ;;
   *)
-    echo "Usage: $0 [all|picorv32|veer|redmule]" >&2
+    echo "Usage: $0 [all|picorv32|cv32e40p|veer|redmule]" >&2
     exit 2
     ;;
 esac

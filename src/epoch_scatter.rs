@@ -8,19 +8,12 @@ use vortex::VortexSessionDefault;
 use vortex::session::VortexSession;
 use wellen::{SignalValueRef, simple};
 
-use crate::baselines::parquet_io::{ParquetOptions, write_parquet_batch};
 use crate::bitvec4::BitVec4;
 use crate::slang_catalog::{SignalCatalog, build_signal_catalog, parse_slang_ast_json};
 use crate::vortex_io::{
     ChunkIndexRow, EventColumns, build_vortex_strategy, catalog_to_batch, chunk_index_to_batch,
     write_vortex_batch,
 };
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OutputFormat {
-    Vortex,
-    Parquet,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VortexCompression {
@@ -130,9 +123,7 @@ pub async fn run_ingest(
     slang_json_path: &Path,
     epoch_size: u64,
     out_dir: &Path,
-    format: OutputFormat,
     compression: VortexCompression,
-    parquet_opts: ParquetOptions,
 ) -> Result<Manifest> {
     let t0 = Instant::now();
     tokio::fs::create_dir_all(out_dir).await?;
@@ -149,24 +140,13 @@ pub async fn run_ingest(
     let max_time = time_table.last().copied().unwrap_or(0);
     let num_epochs: u32 = ((max_time / epoch_size) + 1) as u32;
 
-    let ext = match format {
-        OutputFormat::Vortex => "vortex",
-        OutputFormat::Parquet => "parquet",
-    };
     let session = VortexSession::default();
     let vtx_strategy = build_vortex_strategy(&session, compression.is_compact());
 
     // Write signals catalog
     let sig_batch = catalog_to_batch(&catalog)?;
-    let sig_path = out_dir.join(format!("signals.{ext}"));
-    match format {
-        OutputFormat::Vortex => {
-            write_vortex_batch(&session, vtx_strategy.clone(), sig_batch, &sig_path).await?;
-        }
-        OutputFormat::Parquet => {
-            write_parquet_batch(&sig_batch, &sig_path, parquet_opts)?;
-        }
-    }
+    let sig_path = out_dir.join("signals.vortex");
+    write_vortex_batch(&session, vtx_strategy.clone(), sig_batch, &sig_path).await?;
 
     // Prepare rolling epoch batches to bound peak RAM on 10M-cycle traces
     let batch_window: u32 = 128;
@@ -280,13 +260,13 @@ pub async fn run_ingest(
             }
         }
 
-        // Flush this window's Epoch Files in Hive-partitioned directories (`e=<id>/0.<ext>`)
+        // Flush this window's Epoch Files in Hive-partitioned directories (`e=<id>/0.vortex`)
         for (local_e, (t0_c, ev_c)) in t0_cols.into_iter().zip(ev_cols.into_iter()).enumerate() {
             let epoch_id = win_start + local_e as u32;
             let t_start = epoch_id as u64 * epoch_size;
             let t_end = t_start + epoch_size;
-            let t0_rel = format!("t0_snapshots/e={epoch_id}/0.{ext}");
-            let ev_rel = format!("events/e={epoch_id}/0.{ext}");
+            let t0_rel = format!("t0_snapshots/e={epoch_id}/0.vortex");
+            let ev_rel = format!("events/e={epoch_id}/0.vortex");
             total_events += ev_c.len() as u64;
             let tick_step = compute_tick_step(t_start, &ev_c.t);
 
@@ -295,16 +275,8 @@ pub async fn run_ingest(
 
             let t0_full = out_dir.join(&t0_rel);
             let ev_full = out_dir.join(&ev_rel);
-            match format {
-                OutputFormat::Vortex => {
-                    write_vortex_batch(&session, vtx_strategy.clone(), t0_batch, &t0_full).await?;
-                    write_vortex_batch(&session, vtx_strategy.clone(), ev_batch, &ev_full).await?;
-                }
-                OutputFormat::Parquet => {
-                    write_parquet_batch(&t0_batch, &t0_full, parquet_opts)?;
-                    write_parquet_batch(&ev_batch, &ev_full, parquet_opts)?;
-                }
-            }
+            write_vortex_batch(&session, vtx_strategy.clone(), t0_batch, &t0_full).await?;
+            write_vortex_batch(&session, vtx_strategy.clone(), ev_batch, &ev_full).await?;
 
             for (module_id, st) in &stats[local_e] {
                 chunk_index_rows.push(ChunkIndexRow {
@@ -332,22 +304,12 @@ pub async fn run_ingest(
 
     // Write chunk_index
     let idx_batch = chunk_index_to_batch(&chunk_index_rows)?;
-    let idx_path = out_dir.join(format!("chunk_index.{ext}"));
-    match format {
-        OutputFormat::Vortex => {
-            write_vortex_batch(&session, vtx_strategy, idx_batch, &idx_path).await?;
-        }
-        OutputFormat::Parquet => {
-            write_parquet_batch(&idx_batch, &idx_path, parquet_opts)?;
-        }
-    }
+    let idx_path = out_dir.join("chunk_index.vortex");
+    write_vortex_batch(&session, vtx_strategy, idx_batch, &idx_path).await?;
 
     let manifest = Manifest {
-        format: ext.to_string(),
-        compression: match format {
-            OutputFormat::Vortex => compression.as_str().to_string(),
-            OutputFormat::Parquet => parquet_opts.label(),
-        },
+        format: "vortex".to_string(),
+        compression: compression.as_str().to_string(),
         schema_version: "v2.1_ieee1800_hive".to_string(),
         vortex_crate_version: "0.95.0".to_string(),
         source_waveform: waveform_path.display().to_string(),

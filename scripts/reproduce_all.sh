@@ -4,7 +4,7 @@
 # runs 1,000-probe bit-exactness verification, and executes all benchmark suites.
 #
 # Usage:
-#   ./scripts/reproduce_all.sh [all|picorv32|veer|redmule] [--skip-setup] [--skip-sqlite] [--quick]
+#   ./scripts/reproduce_all.sh [all|picorv32|cv32e40p|veer|redmule] [--skip-setup] [--skip-sqlite] [--quick]
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -17,7 +17,7 @@ QUICK=0
 
 for arg in "$@"; do
   case "$arg" in
-    all|picorv32|veer|redmule) TARGET="$arg" ;;
+    all|picorv32|cv32e40p|veer|redmule) TARGET="$arg" ;;
     --skip-setup)  SKIP_SETUP=1 ;;
     --skip-sqlite) SKIP_SQLITE=1 ;;
     --quick)       QUICK=1 ;;
@@ -27,7 +27,7 @@ for arg in "$@"; do
       ;;
     *)
       echo "Unknown argument: $arg" >&2
-      echo "Usage: $0 [all|picorv32|veer|redmule] [--skip-setup] [--skip-sqlite] [--quick]" >&2
+      echo "Usage: $0 [all|picorv32|cv32e40p|veer|redmule] [--skip-setup] [--skip-sqlite] [--quick]" >&2
       exit 2
       ;;
   esac
@@ -57,6 +57,9 @@ fi
 if [[ "$TARGET" == "all" || "$TARGET" == "picorv32" ]]; then
   "$SCRIPTS/gen_traces_picorv32.sh" "${QUICK_FLAG[@]}"
 fi
+if [[ "$TARGET" == "all" || "$TARGET" == "cv32e40p" ]]; then
+  "$SCRIPTS/gen_traces_cv32e40p.sh" "${QUICK_FLAG[@]}"
+fi
 if [[ "$TARGET" == "all" || "$TARGET" == "veer" ]]; then
   "$SCRIPTS/gen_traces_veer.sh" "${QUICK_FLAG[@]}"
 fi
@@ -69,6 +72,10 @@ fi
 if [[ "$TARGET" == "all" || "$TARGET" == "picorv32" ]]; then
   echo "==> [bench] Running PicoRV32 benchmark suite"
   python3 "$SCRIPTS/run_bench.py" "${SQLITE_FLAG[@]}"
+fi
+if [[ "$TARGET" == "all" || "$TARGET" == "cv32e40p" ]]; then
+  echo "==> [bench] Running 4-state CV32E40P 8-core cluster benchmark suite"
+  python3 "$SCRIPTS/run_bench_cv32e40p.py"
 fi
 if [[ "$TARGET" == "all" || "$TARGET" == "veer" ]]; then
   echo "==> [bench] Running VeeR EH1 benchmark suite"

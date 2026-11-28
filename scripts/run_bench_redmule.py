@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""AI Accelerator benchmark harness: PULP RedMulE (46,738 signals, 2,103 modules, 64 FP16 FMA PEs, 288b TCDM).
-Compares Raw VCD, Raw FST (wellen), Vortex Compact/Default + DuckDB 2.0, and Parquet (Zstd+DELTA) + DuckDB 2.0."""
+"""AI Accelerator benchmark harness: PULP RedMulE (46,738 signals, 64 FP16 FMA PEs, 288b TCDM).
+Compares Raw VCD, Raw FST (wellen), and Vortex Compact/Default + DuckDB 2.0."""
 import json
 import os
 import statistics
@@ -39,25 +39,22 @@ def run_cmd(args: list[str]) -> tuple[str, float]:
     return p.stdout, (time.perf_counter() - t0) * 1000.0
 
 
-def lookup_full_path(store_dir: Path, ext: str, full_path: str) -> tuple[int, int]:
+def lookup_full_path(store_dir: Path, full_path: str) -> tuple[int, int]:
     env = os.environ.copy()
     env["HOME"] = DUCK_HOME
     env["RUST_LOG"] = "error"
-    read_fn = "read_vortex" if ext == "vortex" else "read_parquet"
-    load_stmt = "LOAD vortex;" if ext == "vortex" else ""
-    sql = f"""{load_stmt}
-    SELECT module_id, signal_id FROM {read_fn}('{store_dir}/signals.{ext}')
+    sql = f"""LOAD vortex;
+    SELECT module_id, signal_id FROM read_vortex('{store_dir}/signals.vortex')
     WHERE full_path = '{full_path}' LIMIT 1;"""
     out = subprocess.run(["duckdb", "-json", "-c", sql], capture_output=True, text=True, env=env, check=True).stdout
     rows = json.loads(out[out.find("[{"):])
     return int(rows[0]["module_id"]), int(rows[0]["signal_id"])
 
 
-def time_duckdb_queries(store_dir: Path, ext: str, target_mod: int, target_sig: int,
+def time_duckdb_queries(store_dir: Path, target_mod: int, target_sig: int,
                         q4_mod: int, q4_v_sig: int, q4_r_sig: int,
                         target_t: int, epoch_id: int, min_x_t: int, q4_epoch: int) -> dict:
-    read_fn = "read_vortex" if ext == "vortex" else "read_parquet"
-    load_stmt = "LOAD vortex;" if ext == "vortex" else ""
+    ext, read_fn, load_stmt = "vortex", "read_vortex", "LOAD vortex;"
     sig_f = store_dir / f"signals.{ext}"
     idx_f = store_dir / f"chunk_index.{ext}"
     t0_f = store_dir / f"t0_snapshots/e={epoch_id}/0.{ext}"
@@ -209,17 +206,13 @@ def main():
         }
 
         configs = [
-            ("vortex_compact_e2k",         "vortex",  "compact", 2_000, []),
-            ("vortex_compact_e5k",         "vortex",  "compact", 5_000, []),
-            ("parquet_rg64k_e2k",          "parquet", "compact", 2_000, ["--parquet-row-group-rows", "65536"]),
-            ("parquet_rg8k_pageidx_e2k",   "parquet", "compact", 2_000, ["--parquet-row-group-rows", "8192", "--parquet-page-index"]),
-            ("parquet_rg64k_e5k",          "parquet", "compact", 5_000, ["--parquet-row-group-rows", "65536"]),
-            ("parquet_rg8k_pageidx_e5k",   "parquet", "compact", 5_000, ["--parquet-row-group-rows", "8192", "--parquet-page-index"]),
+            ("vortex_compact_e2k", "compact", 2_000),
+            ("vortex_compact_e5k", "compact", 5_000),
         ]
         if cycles == 10_000:
-            configs.insert(2, ("vortex_default_e2k", "vortex", "default", 2_000, []))
+            configs.append(("vortex_default_e2k", "default", 2_000))
 
-        for label, fmt, comp, ep_cyc, extra_args in configs:
+        for label, comp, ep_cyc in configs:
             ep_ticks = ep_cyc * TICKS_PER_CYCLE
             out_dir = ROOT / f"out/{name}_{label}"
             print(f"  -> ingest {label} ...", flush=True)
@@ -229,24 +222,22 @@ def main():
                 "--slang-json", str(AST),
                 "--epoch-size", str(ep_ticks),
                 "--out-dir", str(out_dir),
-                "--format", fmt,
                 "--compression", comp,
-                *extra_args,
             ]
             out_s, _ = run_cmd(cmd)
             man = json.loads(out_s)
             total_bytes = dir_bytes(out_dir)
             t0_bytes = dir_bytes(out_dir / "t0_snapshots")
-            t_mod, t_sig = lookup_full_path(out_dir, fmt, TARGET_SIG_FULL)
-            q4_mod, q4_v_sig = lookup_full_path(out_dir, fmt, Q4_VALID_FULL)
-            _, q4_r_sig = lookup_full_path(out_dir, fmt, Q4_READY_FULL)
+            t_mod, t_sig = lookup_full_path(out_dir, TARGET_SIG_FULL)
+            q4_mod, q4_v_sig = lookup_full_path(out_dir, Q4_VALID_FULL)
+            _, q4_r_sig = lookup_full_path(out_dir, Q4_READY_FULL)
             ep_id = target_t // ep_ticks
             qs = time_duckdb_queries(
-                out_dir, fmt, t_mod, t_sig, q4_mod, q4_v_sig, q4_r_sig,
+                out_dir, t_mod, t_sig, q4_mod, q4_v_sig, q4_r_sig,
                 target_t, ep_id, min_x_t, ep_id,
             )
             entry["variants"][label] = {
-                "format": fmt,
+                "format": "vortex",
                 "compression": comp,
                 "epoch_cycles": ep_cyc,
                 "num_epochs": man["num_epochs"],

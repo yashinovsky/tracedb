@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage 1 4-baseline benchmark harness (Vortex Compact/Default vs Parquet vs SQLite vs FST/VCD) on PicoRV32."""
+"""Stage 1 benchmark harness (Vortex Compact/Default vs SQLite vs FST/VCD) on PicoRV32."""
 import argparse
 import json
 import os
@@ -30,12 +30,11 @@ def run_cmd(args: list[str]) -> tuple[str, float]:
     return p.stdout, (time.perf_counter() - t0) * 1000.0
 
 
-def time_duckdb_queries(store_dir: Path, ext: str, target_mod: int, target_sig: int,
+def time_duckdb_queries(store_dir: Path, target_mod: int, target_sig: int,
                         target_t: int, epoch_id: int, min_x_t: int, x_epoch: int,
                         q4_epoch: int) -> dict:
     """Measure persistent-session warm median/p95 latencies (5 runs) + cold first-run latency in DuckDB 2.0."""
-    read_fn = "read_vortex" if ext == "vortex" else "read_parquet"
-    load_stmt = "LOAD vortex;" if ext == "vortex" else ""
+    ext, read_fn, load_stmt = "vortex", "read_vortex", "LOAD vortex;"
     sig_f = store_dir / f"signals.{ext}"
     idx_f = store_dir / f"chunk_index.{ext}"
     t0_f = store_dir / f"t0_snapshots/e={epoch_id}/0.{ext}"
@@ -250,14 +249,12 @@ def time_sqlite_queries(db_path: Path, target_mod: int, target_sig: int,
     }
 
 
-def lookup_target_ids(store_dir: Path, ext: str) -> tuple[int, int]:
+def lookup_target_ids(store_dir: Path) -> tuple[int, int]:
     env = os.environ.copy()
     env["HOME"] = DUCK_HOME
     env["RUST_LOG"] = "error"
-    read_fn = "read_vortex" if ext == "vortex" else "read_parquet"
-    load_stmt = "LOAD vortex;" if ext == "vortex" else ""
-    sql = f"""{load_stmt}
-    SELECT module_id, signal_id FROM {read_fn}('{store_dir}/signals.{ext}')
+    sql = f"""LOAD vortex;
+    SELECT module_id, signal_id FROM read_vortex('{store_dir}/signals.vortex')
     WHERE signal_name = 'reg_pc' LIMIT 1;"""
     out = subprocess.run(["duckdb", "-json", "-c", sql], capture_output=True, text=True, env=env, check=True).stdout
     rows = json.loads(out[out.find("[{"):])
@@ -299,35 +296,27 @@ def main():
 
         vtx_c_dir = ROOT / f"out/{name}_v2_vortex_compact_e10k"
         vtx_d_dir = ROOT / f"out/{name}_v2_vortex_default_e10k"
-        pq_dir = ROOT / f"out/{name}_v2_parquet_e10k"
         db_path = ROOT / f"out/{name}.sqlite"
 
         # 1. Vortex Compact ingest (Pco + Zstd + dt_u32)
         vtx_c_out, _ = run_cmd([str(BIN), "ingest", "--waveform", str(fst_path), "--slang-json", str(AST),
                                 "--epoch-size", str(epoch_size), "--out-dir", str(vtx_c_dir),
-                                "--format", "vortex", "--compression", "compact"])
+                                "--compression", "compact"])
         vtx_c_manifest = json.loads(vtx_c_out)
         vtx_c_bytes = dir_bytes(vtx_c_dir)
 
         # 2. Vortex Default ingest (BtrBlocks + dt_u32)
         vtx_d_out, _ = run_cmd([str(BIN), "ingest", "--waveform", str(fst_path), "--slang-json", str(AST),
                                 "--epoch-size", str(epoch_size), "--out-dir", str(vtx_d_dir),
-                                "--format", "vortex", "--compression", "default"])
+                                "--compression", "default"])
         vtx_d_manifest = json.loads(vtx_d_out)
         vtx_d_bytes = dir_bytes(vtx_d_dir)
 
-        # 3. Parquet control ingest (Zstd L3 + DELTA_BINARY_PACKED on dt_u32)
-        pq_out, _ = run_cmd([str(BIN), "ingest", "--waveform", str(fst_path), "--slang-json", str(AST),
-                             "--epoch-size", str(epoch_size), "--out-dir", str(pq_dir), "--format", "parquet"])
-        pq_manifest = json.loads(pq_out)
-        pq_bytes = dir_bytes(pq_dir)
+        target_mod, target_sig = lookup_target_ids(vtx_c_dir)
 
-        target_mod, target_sig = lookup_target_ids(vtx_c_dir, "vortex")
-
-        # 4. Query benchmarks
-        vtx_c_q = time_duckdb_queries(vtx_c_dir, "vortex", target_mod, target_sig, target_t, epoch_id, min_x_t, x_epoch, q4_epoch)
-        vtx_d_q = time_duckdb_queries(vtx_d_dir, "vortex", target_mod, target_sig, target_t, epoch_id, min_x_t, x_epoch, q4_epoch)
-        pq_q = time_duckdb_queries(pq_dir, "parquet", target_mod, target_sig, target_t, epoch_id, min_x_t, x_epoch, q4_epoch)
+        # 3. Query benchmarks
+        vtx_c_q = time_duckdb_queries(vtx_c_dir, target_mod, target_sig, target_t, epoch_id, min_x_t, x_epoch, q4_epoch)
+        vtx_d_q = time_duckdb_queries(vtx_d_dir, target_mod, target_sig, target_t, epoch_id, min_x_t, x_epoch, q4_epoch)
 
         prev_w = prev.get("workloads", {}).get(name, {})
         if args.skip_sqlite and prev_w:
@@ -382,13 +371,6 @@ def main():
                 "match_ratio": round(vtx_d_manifest["match_ratio"], 4),
                 "queries": vtx_d_q,
             },
-            "parquet": {
-                "bytes": pq_bytes,
-                "ratio_vs_fst": round(pq_bytes / fst_bytes, 2),
-                "ingest_ms": pq_manifest["ingest_wall_ms"],
-                "ingest_fst_mb_s": round(mb / (pq_manifest["ingest_wall_ms"] / 1000.0), 2),
-                "queries": pq_q,
-            },
             "sqlite": sql_info,
             "wellen_fst": wfst,
             "wellen_vcd": wvcd,
@@ -404,15 +386,15 @@ def main():
             if ep_cyc != 10_000:
                 out_s, _ = run_cmd([str(BIN), "ingest", "--waveform", str(fst_l), "--slang-json", str(AST),
                                     "--epoch-size", str(ep_ps), "--out-dir", str(ep_dir),
-                                    "--format", "vortex", "--compression", "compact"])
+                                    "--compression", "compact"])
                 man = json.loads(out_s)
             else:
                 man = json.loads((ep_dir / "manifest.json").read_text())
-            t_mod, t_sig = lookup_target_ids(ep_dir, "vortex")
+            t_mod, t_sig = lookup_target_ids(ep_dir)
             t_t = 4_182_000 * PS_PER_CYCLE
             ep_id = t_t // ep_ps
             x_ep = (8_500_000 * PS_PER_CYCLE) // ep_ps
-            qs = time_duckdb_queries(ep_dir, "vortex", t_mod, t_sig, t_t, ep_id, 100 * PS_PER_CYCLE, x_ep, ep_id)
+            qs = time_duckdb_queries(ep_dir, t_mod, t_sig, t_t, ep_id, 100 * PS_PER_CYCLE, x_ep, ep_id)
             t0_bytes = dir_bytes(ep_dir / "t0_snapshots")
             tot_bytes = dir_bytes(ep_dir)
             report["epoch_sweep_L"][f"{ep_cyc // 1000}k_cycles"] = {

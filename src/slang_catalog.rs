@@ -5,7 +5,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use serde_json::Value;
-use wellen::{Hierarchy, ScopeRef, SignalEncoding, SignalRef};
+use wellen::{Hierarchy, ScopeRef, SignalEncoding, SignalRef, VarType};
 
 #[derive(Debug, Clone)]
 pub struct SlangSignalInfo {
@@ -291,6 +291,10 @@ pub fn build_signal_catalog(
 
         for var_ref in scope.vars(hierarchy) {
             let var = &hierarchy[var_ref];
+            // Skip compile-time HDL parameters/localparams (e.g., iverilog FST constants).
+            if matches!(var.var_type(), VarType::Parameter) {
+                continue;
+            }
             let bit_width = match var.signal_encoding(hierarchy) {
                 SignalEncoding::BitVector(n) if n > 0 => n.min(u16::MAX as u32) as u16,
                 _ => continue,

@@ -1,0 +1,332 @@
+{
+  "target": "OpenHW Group CV32E40P 8-Core Cluster (4-State iverilog 13.0)",
+  "schema_version": "v2.1_ieee1800_hive",
+  "workloads": {
+    "CV32E40P_8c_20k": {
+      "cycles": 20000,
+      "fault_cycle": 17000,
+      "fst_bytes": 9264664,
+      "variants": {
+        "vortex_compact_e2k": {
+          "format": "vortex",
+          "compression": "compact",
+          "epoch_cycles": 2000,
+          "num_epochs": 11,
+          "total_signals": 10474,
+          "match_ratio": 0.8755,
+          "total_events": 13907825,
+          "bytes": 74392180,
+          "t0_overhead_pct": 0.26,
+          "ratio_vs_fst": 8.03,
+          "ingest_ms": 3546,
+          "four_state_stats": {
+            "total_chunks": 13827,
+            "total_epochs": 11,
+            "chunks_has_x_post_rst": 53,
+            "chunks_has_new_x_post_rst": 41,
+            "chunks_has_z": 99,
+            "first_new_x_epoch": 8,
+            "first_new_x_time": 170565000,
+            "total_events": 13907825,
+            "x_events": 51564,
+            "z_events": 1250,
+            "xz_event_pct": 0.38
+          },
+          "q3_first_new_x_hit": {
+            "full_path": "cv32e40p_bench_tb.gen_core[2].data_rdata",
+            "rtl_file": "tracedb-stage1/fixtures/cv32e40p_bench_tb.v",
+            "rtl_line": 59,
+            "t": "170565000",
+            "val_u64": "3735945215",
+            "xz_u64": "65535"
+          },
+          "q4_result": {
+            "stall_intervals": 32,
+            "stalled_ticks": 510000
+          },
+          "queries": {
+            "q1_asof_single": {
+              "cold_ms": 6.0,
+              "warm_median_ms": 4.0,
+              "warm_p95_ms": 4.0
+            },
+            "q2_asof_if_stage_module": {
+              "cold_ms": 7.0,
+              "warm_median_ms": 5.0,
+              "warm_p95_ms": 5.0
+            },
+            "q3_first_new_x_post_reset": {
+              "cold_ms": 9.0,
+              "warm_median_ms": 7.0,
+              "warm_p95_ms": 7.0
+            },
+            "q4_obi_stall_spans": {
+              "cold_ms": 6.0,
+              "warm_median_ms": 6.0,
+              "warm_p95_ms": 6.0
+            }
+          }
+        },
+        "vortex_compact_e5k": {
+          "format": "vortex",
+          "compression": "compact",
+          "epoch_cycles": 5000,
+          "num_epochs": 5,
+          "total_signals": 10474,
+          "match_ratio": 0.8755,
+          "total_events": 13907879,
+          "bytes": 58177211,
+          "t0_overhead_pct": 0.16,
+          "ratio_vs_fst": 6.28,
+          "ingest_ms": 3471,
+          "four_state_stats": {
+            "total_chunks": 6285,
+            "total_epochs": 5,
+            "chunks_has_x_post_rst": 32,
+            "chunks_has_new_x_post_rst": 27,
+            "chunks_has_z": 45,
+            "first_new_x_epoch": 3,
+            "first_new_x_time": 170565000,
+            "total_events": 13907879,
+            "x_events": 51564,
+            "z_events": 1250,
+            "xz_event_pct": 0.38
+          },
+          "q3_first_new_x_hit": {
+            "full_path": "cv32e40p_bench_tb.gen_core[2].data_rdata",
+            "rtl_file": "tracedb-stage1/fixtures/cv32e40p_bench_tb.v",
+            "rtl_line": 59,
+            "t": "170565000",
+            "val_u64": "3735945215",
+            "xz_u64": "65535"
+          },
+          "q4_result": {
+            "stall_intervals": 78,
+            "stalled_ticks": 1250000
+          },
+          "queries": {
+            "q1_asof_single": {
+              "cold_ms": 6.0,
+              "warm_median_ms": 4.0,
+              "warm_p95_ms": 4.0
+            },
+            "q2_asof_if_stage_module": {
+              "cold_ms": 8.0,
+              "warm_median_ms": 6.0,
+              "warm_p95_ms": 6.0
+            },
+            "q3_first_new_x_post_reset": {
+              "cold_ms": 8.0,
+              "warm_median_ms": 8.0,
+              "warm_p95_ms": 8.0
+            },
+            "q4_obi_stall_spans": {
+              "cold_ms": 7.0,
+              "warm_median_ms": 6.0,
+              "warm_p95_ms": 6.0
+            }
+          }
+        }
+      },
+      "wellen_fst": {
+        "waveform": "/Users/benny/experiments/eda/tracedb-stage1/traces/cv32e40p_20k.fst",
+        "open_and_load_all_ms": 1650.764833,
+        "q1_asof_single_ms": 0.0005499999999999999,
+        "q2_asof_module_ms": 0.0057834,
+        "q3_first_x_ms": 141.367291,
+        "q3_first_x_time": 170565000,
+        "q3_first_x_signal": "cv32e40p_bench_tb.gen_core[2].data_rdata",
+        "q4_stall_intervals": 78,
+        "q4_stalled_ticks": 1250000,
+        "q4_stall_ms": 0.075125
+      }
+    },
+    "CV32E40P_8c_100k": {
+      "cycles": 100000,
+      "fault_cycle": 85000,
+      "fst_bytes": 44926822,
+      "variants": {
+        "vortex_compact_e5k": {
+          "format": "vortex",
+          "compression": "compact",
+          "epoch_cycles": 5000,
+          "num_epochs": 21,
+          "total_signals": 10474,
+          "match_ratio": 0.8755,
+          "total_events": 69535863,
+          "bytes": 215201207,
+          "t0_overhead_pct": 0.17,
+          "ratio_vs_fst": 4.79,
+          "ingest_ms": 15705,
+          "four_state_stats": {
+            "total_chunks": 26397,
+            "total_epochs": 21,
+            "chunks_has_x_post_rst": 80,
+            "chunks_has_new_x_post_rst": 57,
+            "chunks_has_z": 189,
+            "first_new_x_epoch": 17,
+            "first_new_x_time": 850275000,
+            "total_events": 69535863,
+            "x_events": 261174,
+            "z_events": 6250,
+            "xz_event_pct": 0.385
+          },
+          "q3_first_new_x_hit": {
+            "full_path": "cv32e40p_bench_tb.gen_core[2].data_rdata",
+            "rtl_file": "tracedb-stage1/fixtures/cv32e40p_bench_tb.v",
+            "rtl_line": 59,
+            "t": "850275000",
+            "val_u64": "3735945215",
+            "xz_u64": "65535"
+          },
+          "q4_result": {
+            "stall_intervals": 75,
+            "stalled_ticks": 1180000
+          },
+          "queries": {
+            "q1_asof_single": {
+              "cold_ms": 7.0,
+              "warm_median_ms": 4.0,
+              "warm_p95_ms": 4.0
+            },
+            "q2_asof_if_stage_module": {
+              "cold_ms": 7.0,
+              "warm_median_ms": 6.0,
+              "warm_p95_ms": 6.0
+            },
+            "q3_first_new_x_post_reset": {
+              "cold_ms": 8.0,
+              "warm_median_ms": 7.0,
+              "warm_p95_ms": 8.0
+            },
+            "q4_obi_stall_spans": {
+              "cold_ms": 6.0,
+              "warm_median_ms": 6.0,
+              "warm_p95_ms": 6.0
+            }
+          }
+        },
+        "vortex_compact_e10k": {
+          "format": "vortex",
+          "compression": "compact",
+          "epoch_cycles": 10000,
+          "num_epochs": 11,
+          "total_signals": 10474,
+          "match_ratio": 0.8755,
+          "total_events": 69535953,
+          "bytes": 156240252,
+          "t0_overhead_pct": 0.13,
+          "ratio_vs_fst": 3.48,
+          "ingest_ms": 14825,
+          "four_state_stats": {
+            "total_chunks": 13827,
+            "total_epochs": 11,
+            "chunks_has_x_post_rst": 55,
+            "chunks_has_new_x_post_rst": 43,
+            "chunks_has_z": 99,
+            "first_new_x_epoch": 8,
+            "first_new_x_time": 850275000,
+            "total_events": 69535953,
+            "x_events": 261174,
+            "z_events": 6250,
+            "xz_event_pct": 0.385
+          },
+          "q3_first_new_x_hit": {
+            "full_path": "cv32e40p_bench_tb.gen_core[2].data_rdata",
+            "rtl_file": "tracedb-stage1/fixtures/cv32e40p_bench_tb.v",
+            "rtl_line": 59,
+            "t": "850275000",
+            "val_u64": "3735945215",
+            "xz_u64": "65535"
+          },
+          "q4_result": {
+            "stall_intervals": 154,
+            "stalled_ticks": 2430000
+          },
+          "queries": {
+            "q1_asof_single": {
+              "cold_ms": 7.0,
+              "warm_median_ms": 5.0,
+              "warm_p95_ms": 5.0
+            },
+            "q2_asof_if_stage_module": {
+              "cold_ms": 8.0,
+              "warm_median_ms": 6.0,
+              "warm_p95_ms": 6.0
+            },
+            "q3_first_new_x_post_reset": {
+              "cold_ms": 8.0,
+              "warm_median_ms": 8.0,
+              "warm_p95_ms": 9.0
+            },
+            "q4_obi_stall_spans": {
+              "cold_ms": 7.0,
+              "warm_median_ms": 6.0,
+              "warm_p95_ms": 6.0
+            }
+          }
+        },
+        "vortex_compact_e50k": {
+          "format": "vortex",
+          "compression": "compact",
+          "epoch_cycles": 50000,
+          "num_epochs": 3,
+          "total_signals": 10474,
+          "match_ratio": 0.8755,
+          "total_events": 69536025,
+          "bytes": 122406111,
+          "t0_overhead_pct": 0.04,
+          "ratio_vs_fst": 2.72,
+          "ingest_ms": 15790,
+          "four_state_stats": {
+            "total_chunks": 3771,
+            "total_epochs": 3,
+            "chunks_has_x_post_rst": 32,
+            "chunks_has_new_x_post_rst": 29,
+            "chunks_has_z": 27,
+            "first_new_x_epoch": 1,
+            "first_new_x_time": 850275000,
+            "total_events": 69536025,
+            "x_events": 261174,
+            "z_events": 6250,
+            "xz_event_pct": 0.385
+          },
+          "queries": {
+            "q1_asof_single": {
+              "cold_ms": 15.0,
+              "warm_median_ms": 8.0,
+              "warm_p95_ms": 9.0
+            },
+            "q2_asof_if_stage_module": {
+              "cold_ms": 15.0,
+              "warm_median_ms": 11.0,
+              "warm_p95_ms": 11.0
+            },
+            "q3_first_new_x_post_reset": {
+              "cold_ms": 14.0,
+              "warm_median_ms": 10.0,
+              "warm_p95_ms": 10.0
+            },
+            "q4_obi_stall_spans": {
+              "cold_ms": 10.0,
+              "warm_median_ms": 9.0,
+              "warm_p95_ms": 9.0
+            }
+          }
+        }
+      },
+      "wellen_fst": {
+        "waveform": "/Users/benny/experiments/eda/tracedb-stage1/traces/cv32e40p_100k.fst",
+        "open_and_load_all_ms": 7784.1845,
+        "q1_asof_single_ms": 0.00072915,
+        "q2_asof_module_ms": 0.010150000000000001,
+        "q3_first_x_ms": 729.879917,
+        "q3_first_x_time": 850275000,
+        "q3_first_x_signal": "cv32e40p_bench_tb.gen_core[2].data_rdata",
+        "q4_stall_intervals": 154,
+        "q4_stalled_ticks": 2430000,
+        "q4_stall_ms": 1.924083
+      }
+    }
+  }
+}

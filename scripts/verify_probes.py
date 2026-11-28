@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""1,000-probe bit-exactness verifier: compares DuckDB 2.0 read_vortex()/read_parquet() ASOF vs wellen FST oracle."""
+"""1,000-probe bit-exactness verifier: compares DuckDB 2.0 read_vortex() ASOF vs wellen FST oracle."""
 import json
 import os
 import subprocess
@@ -37,13 +37,10 @@ def main() -> int:
     probes_path = Path(sys.argv[2]).resolve()
     home_dir = str(Path(sys.argv[3]).resolve())
 
-    if (store_dir / "chunk_index.vortex").exists():
-        ext, read_fn, load_vtx = "vortex", "read_vortex", True
-    elif (store_dir / "chunk_index.parquet").exists():
-        ext, read_fn, load_vtx = "parquet", "read_parquet", False
-    else:
-        print(f"No chunk_index.vortex or chunk_index.parquet in {store_dir}", file=sys.stderr)
+    if not (store_dir / "chunk_index.vortex").exists():
+        print(f"No chunk_index.vortex in {store_dir}", file=sys.stderr)
         return 2
+    ext, read_fn, load_vtx = "vortex", "read_vortex", True
 
     # Load per-epoch (t_start, tick_step) metadata from chunk_index
     idx_file = store_dir / f"chunk_index.{ext}"

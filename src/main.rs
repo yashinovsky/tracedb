@@ -9,16 +9,9 @@ use std::path::PathBuf;
 use anyhow::Result;
 use clap::{Parser, Subcommand, ValueEnum};
 
-use crate::baselines::parquet_io::ParquetOptions;
 use crate::baselines::sqlite_io::export_sqlite;
 use crate::baselines::wellen_oracle::{bench_wellen, generate_probes};
-use crate::epoch_scatter::{OutputFormat, VortexCompression, run_ingest};
-
-#[derive(Debug, Clone, Copy, ValueEnum)]
-enum CliFormat {
-    Vortex,
-    Parquet,
-}
+use crate::epoch_scatter::{VortexCompression, run_ingest};
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum CliCompression {
@@ -35,7 +28,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Ingest an FST or VCD waveform into flat epoch-level Vortex (or Parquet control) files
+    /// Ingest an FST or VCD waveform into flat epoch-level Vortex files
     Ingest {
         #[arg(long)]
         waveform: PathBuf,
@@ -45,16 +38,8 @@ enum Command {
         epoch_size: u64,
         #[arg(long)]
         out_dir: PathBuf,
-        #[arg(long, value_enum, default_value_t = CliFormat::Vortex)]
-        format: CliFormat,
         #[arg(long, value_enum, default_value_t = CliCompression::Compact)]
         compression: CliCompression,
-        /// Max rows per Parquet row group (control baseline tuning, e.g., 65536 or 8192)
-        #[arg(long, default_value_t = 65_536)]
-        parquet_row_group_rows: usize,
-        /// Enable Parquet V2 PageIndex (ColumnIndex / OffsetIndex) statistics
-        #[arg(long, default_value_t = false)]
-        parquet_page_index: bool,
     },
     /// Export the BTTF-style normalized SQLite baseline database
     ExportSqlite {
@@ -112,33 +97,13 @@ async fn main() -> Result<()> {
             slang_json,
             epoch_size,
             out_dir,
-            format,
             compression,
-            parquet_row_group_rows,
-            parquet_page_index,
         } => {
-            let fmt = match format {
-                CliFormat::Vortex => OutputFormat::Vortex,
-                CliFormat::Parquet => OutputFormat::Parquet,
-            };
             let comp = match compression {
                 CliCompression::Compact => VortexCompression::Compact,
                 CliCompression::Default => VortexCompression::Default,
             };
-            let pq_opts = ParquetOptions {
-                max_row_group_rows: parquet_row_group_rows,
-                enable_page_index: parquet_page_index,
-            };
-            let manifest = run_ingest(
-                &waveform,
-                &slang_json,
-                epoch_size,
-                &out_dir,
-                fmt,
-                comp,
-                pq_opts,
-            )
-            .await?;
+            let manifest = run_ingest(&waveform, &slang_json, epoch_size, &out_dir, comp).await?;
             println!("{}", serde_json::to_string_pretty(&manifest)?);
         }
         Command::ExportSqlite {

@@ -1,5 +1,6 @@
 /target
 /fixtures/picorv32
+/fixtures/cv32e40p
 /fixtures/veer-eh1
 /fixtures/redmule
 /out

@@ -14,7 +14,7 @@ if [[ "$OS" == "Darwin" ]]; then
     exit 1
   fi
 
-  BREW_PKGS=(duckdb icarus-verilog svlang verilator bender lz4 python3 git)
+  BREW_PKGS=(duckdb icarus-verilog sv2v svlang verilator bender lz4 python3 git)
   for pkg in "${BREW_PKGS[@]}"; do
     if brew list --formula "$pkg" >/dev/null 2>&1; then
       echo "  [ok] brew formula '$pkg' already installed"
@@ -26,7 +26,7 @@ if [[ "$OS" == "Darwin" ]]; then
 elif [[ "$OS" == "Linux" ]]; then
   echo "  [info] Linux detected. Checking required binaries on PATH..."
   MISSING=()
-  for bin in duckdb iverilog vvp slang verilator bender python3 git; do
+  for bin in duckdb iverilog vvp sv2v slang verilator bender python3 git; do
     if ! command -v "$bin" >/dev/null 2>&1; then
       MISSING+=("$bin")
     fi
@@ -57,6 +57,7 @@ fi
 echo "==> [setup_env] Verifying installed tool versions"
 echo "  duckdb:    $(duckdb --version)"
 echo "  iverilog:  $(iverilog -V | head -n 1)"
+echo "  sv2v:      $(sv2v --version)"
 echo "  slang:     $(slang --version)"
 echo "  verilator: $(verilator --version)"
 echo "  bender:    $(bender --version)"
