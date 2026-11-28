@@ -1,10 +1,10 @@
 use wellen::BitVecRef;
 
-/// IEEE 1800 dual-plane 4-state bit vector:
-///   xz=0, val=0 -> '0'
-///   xz=0, val=1 -> '1'
-///   xz=1, val=0 -> 'X'
-///   xz=1, val=1 -> 'Z'
+/// IEEE 1800 (`vpi_user.h` `s_vpi_vecval` / SV DPI `svLogicVecVal`) dual-plane 4-state bit vector:
+///   xz=0, val=0 -> '0'  (ab = 00)
+///   xz=0, val=1 -> '1'  (ab = 10)
+///   xz=1, val=1 -> 'X'  (ab = 11)
+///   xz=1, val=0 -> 'Z'  (ab = 01)
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BitVec4 {
     pub width: u16,
@@ -34,13 +34,13 @@ fn top_byte_mask(width: u16) -> u8 {
 }
 
 impl BitVec4 {
-    /// Initial all-X state for a signal of the given bit width.
+    /// Initial all-X state for a signal of the given bit width (IEEE 1800: val=1, xz=1).
     pub fn all_x(width: u16) -> Self {
         if width <= 64 {
             let mask = width_mask_u64(width);
             Self {
                 width,
-                val_u64: 0,
+                val_u64: mask,
                 xz_u64: mask,
                 val_bin: None,
                 xz_bin: None,
@@ -49,16 +49,16 @@ impl BitVec4 {
             }
         } else {
             let nbytes = (width as usize).div_ceil(8);
-            let mut xz = vec![0xFFu8; nbytes];
-            if let Some(last) = xz.last_mut() {
+            let mut ones = vec![0xFFu8; nbytes];
+            if let Some(last) = ones.last_mut() {
                 *last = top_byte_mask(width);
             }
             Self {
                 width,
                 val_u64: 0,
                 xz_u64: 0,
-                val_bin: Some(vec![0u8; nbytes]),
-                xz_bin: Some(xz),
+                val_bin: Some(ones.clone()),
+                xz_bin: Some(ones),
                 has_x: true,
                 has_z: false,
             }
@@ -121,19 +121,19 @@ impl BitVec4 {
                 }
                 let mask = 1u64 << idx;
                 match u8::from(bit) {
-                    0 | 7 => {} // '0', 'l'
+                    0 | 7 => {} // '0', 'l' (val=0, xz=0)
                     1 | 4 => {
                         val |= mask;
-                    } // '1', 'h'
+                    } // '1', 'h' (val=1, xz=0)
                     3 => {
-                        val |= mask;
                         xz |= mask;
                         has_z = true;
-                    } // 'z'
+                    } // 'z' (IEEE 1800: val=0, xz=1)
                     _ => {
+                        val |= mask;
                         xz |= mask;
                         has_x = true;
-                    } // 'x', 'u', 'w', '-'
+                    } // 'x', 'u', 'w', '-' (IEEE 1800: val=1, xz=1)
                 }
             }
             Self {
@@ -163,11 +163,11 @@ impl BitVec4 {
                         val[byte_i] |= mask;
                     }
                     3 => {
-                        val[byte_i] |= mask;
                         xz[byte_i] |= mask;
                         has_z = true;
                     }
                     _ => {
+                        val[byte_i] |= mask;
                         xz[byte_i] |= mask;
                         has_x = true;
                     }
@@ -194,20 +194,23 @@ mod tests {
     #[test]
     fn test_all_x_narrow_and_wide() {
         let a = BitVec4::all_x(1);
-        assert_eq!(a.val_u64, 0);
+        assert_eq!(a.val_u64, 1);
         assert_eq!(a.xz_u64, 1);
         assert!(a.has_x && !a.has_z);
 
         let b = BitVec4::all_x(32);
+        assert_eq!(b.val_u64, 0xFFFF_FFFF);
         assert_eq!(b.xz_u64, 0xFFFF_FFFF);
         assert!(b.has_x && !b.has_z);
 
         let c = BitVec4::all_x(128);
-        assert_eq!(c.val_bin.as_ref().unwrap(), &vec![0u8; 16]);
+        assert_eq!(c.val_bin.as_ref().unwrap(), &vec![0xFFu8; 16]);
         assert_eq!(c.xz_bin.as_ref().unwrap(), &vec![0xFFu8; 16]);
         assert!(c.has_x && !c.has_z);
 
         let d = BitVec4::all_x(70);
+        assert_eq!(d.val_bin.as_ref().unwrap().len(), 9);
+        assert_eq!(d.val_bin.as_ref().unwrap()[8], 0x3F);
         assert_eq!(d.xz_bin.as_ref().unwrap().len(), 9);
         assert_eq!(d.xz_bin.as_ref().unwrap()[8], 0x3F);
     }
@@ -239,12 +242,13 @@ mod tests {
         let raw = [0xE4u8];
         let bv = BitVecRef::new(States::Four, 4, &raw);
         let d = BitVec4::from_wellen(bv, 4);
-        // val: bit3=1 (z), bit2=0 (x), bit1=1 (1), bit0=0 (0) -> 0b1010 = 0xA
-        // xz:  bit3=1 (z), bit2=1 (x), bit1=0 (1), bit0=0 (0) -> 0b1100 = 0xC
-        assert_eq!(d.val_u64, 0b1010);
+        // IEEE 1800:
+        // val (aval): bit3=0 (z), bit2=1 (x), bit1=1 (1), bit0=0 (0) -> 0b0110 = 0x6
+        // xz  (bval): bit3=1 (z), bit2=1 (x), bit1=0 (1), bit0=0 (0) -> 0b1100 = 0xC
+        assert_eq!(d.val_u64, 0b0110);
         assert_eq!(d.xz_u64, 0b1100);
         assert!(d.has_x && d.has_z);
-        assert_eq!(d.xz_u64 & !d.val_u64, 0b0100); // X bit
-        assert_eq!(d.xz_u64 & d.val_u64, 0b1000); // Z bit
+        assert_eq!(d.xz_u64 & d.val_u64, 0b0100); // X bit (ab = 11)
+        assert_eq!(d.xz_u64 & !d.val_u64, 0b1000); // Z bit (ab = 01)
     }
 }

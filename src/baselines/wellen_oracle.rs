@@ -149,7 +149,8 @@ pub struct WellenBenchResult {
     pub q3_first_x_ms: f64,
     pub q3_first_x_time: Option<u64>,
     pub q3_first_x_signal: Option<String>,
-    pub q4_stall_count: u64,
+    pub q4_stall_intervals: u64,
+    pub q4_stalled_ticks: u64,
     pub q4_stall_ms: f64,
 }
 
@@ -239,7 +240,8 @@ pub fn bench_wellen(
     }
     let q3_first_x_ms = t_q3.elapsed().as_secs_f64() * 1000.0;
 
-    // Q4: q4_valid == 1 && q4_ready == 0 in [q4_t_start, q4_t_end)
+    // Q4: Exact half-open [t, next_t) stalled intervals (valid==1 && xz==0 && ready==0 && xz==0)
+    // across [q4_t_start, q4_t_end), incorporating carry-in state at q4_t_start and both valid & ready edges.
     let sig_valid = catalog
         .signals
         .iter()
@@ -249,23 +251,55 @@ pub fn bench_wellen(
         .iter()
         .find(|s| s.signal_name == q4_ready_name || s.full_path == q4_ready_name);
     let t_q4 = Instant::now();
-    let mut stall_count = 0u64;
+    let mut stall_intervals = 0u64;
+    let mut stalled_ticks = 0u64;
     if let (Some(sv), Some(sr)) = (sig_valid, sig_ready)
-        && let Some(wv) = wave.get_signal(sv.wellen_ref)
+        && let (Some(wv), Some(wr)) = (wave.get_signal(sv.wellen_ref), wave.get_signal(sr.wellen_ref))
     {
+        let mut grid: std::collections::BTreeMap<u64, (Option<BitVec4>, Option<BitVec4>)> =
+            std::collections::BTreeMap::new();
+        let v0 = eval_wellen_asof(&wave, sv.wellen_ref, sv.bit_width, q4_t_start);
+        let r0 = eval_wellen_asof(&wave, sr.wellen_ref, sr.bit_width, q4_t_start);
+        grid.insert(q4_t_start, (Some(v0), Some(r0)));
+
         for (t_idx, val_ref) in wv.iter_changes() {
             let t = tt[t_idx as usize];
-            if t < q4_t_start || t >= q4_t_end {
+            if t <= q4_t_start || t >= q4_t_end {
                 continue;
             }
             if let SignalValueRef::BitVec(bvr) = val_ref {
-                let bv = BitVec4::from_wellen(bvr, sv.bit_width);
-                if bv.val_u64 == 1 {
-                    let r_bv = eval_wellen_asof(&wave, sr.wellen_ref, sr.bit_width, t);
-                    if r_bv.val_u64 == 0 {
-                        stall_count += 1;
-                    }
-                }
+                grid.entry(t).or_default().0 = Some(BitVec4::from_wellen(bvr, sv.bit_width));
+            }
+        }
+        for (t_idx, val_ref) in wr.iter_changes() {
+            let t = tt[t_idx as usize];
+            if t <= q4_t_start || t >= q4_t_end {
+                continue;
+            }
+            if let SignalValueRef::BitVec(bvr) = val_ref {
+                grid.entry(t).or_default().1 = Some(BitVec4::from_wellen(bvr, sr.bit_width));
+            }
+        }
+
+        let mut cur_v = BitVec4::all_x(sv.bit_width);
+        let mut cur_r = BitVec4::all_x(sr.bit_width);
+        let entries: Vec<_> = grid.into_iter().collect();
+        for i in 0..entries.len() {
+            let (t, (vo, ro)) = &entries[i];
+            if let Some(v) = vo {
+                cur_v = v.clone();
+            }
+            if let Some(r) = ro {
+                cur_r = r.clone();
+            }
+            let next_t = if i + 1 < entries.len() {
+                entries[i + 1].0
+            } else {
+                q4_t_end
+            };
+            if cur_v.xz_u64 == 0 && cur_v.val_u64 == 1 && cur_r.xz_u64 == 0 && cur_r.val_u64 == 0 {
+                stall_intervals += 1;
+                stalled_ticks += next_t.saturating_sub(*t);
             }
         }
     }
@@ -279,7 +313,8 @@ pub fn bench_wellen(
         q3_first_x_ms,
         q3_first_x_time: first_x.as_ref().map(|(t, _)| *t),
         q3_first_x_signal: first_x.map(|(_, s)| s),
-        q4_stall_count: stall_count,
+        q4_stall_intervals: stall_intervals,
+        q4_stalled_ticks: stalled_ticks,
         q4_stall_ms,
     })
 }

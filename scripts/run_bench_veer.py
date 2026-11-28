@@ -53,9 +53,10 @@ def time_duckdb_queries(store_dir: Path, ext: str, target_mod: int, target_sig: 
     load_stmt = "LOAD vortex;" if ext == "vortex" else ""
     sig_f = store_dir / f"signals.{ext}"
     idx_f = store_dir / f"chunk_index.{ext}"
-    t0_f = store_dir / f"t0_snapshots/e={epoch_id}.{ext}"
-    ev_f = store_dir / f"events/e={epoch_id}.{ext}"
-    ev_q4 = store_dir / f"events/e={q4_epoch}.{ext}"
+    t0_f = store_dir / f"t0_snapshots/e={epoch_id}/0.{ext}"
+    ev_f = store_dir / f"events/e={epoch_id}/0.{ext}"
+    t0_q4 = store_dir / f"t0_snapshots/e={q4_epoch}/0.{ext}"
+    ev_q4 = store_dir / f"events/e={q4_epoch}/0.{ext}"
 
     queries = {
         "q1_asof_single": f"""
@@ -94,23 +95,44 @@ def time_duckdb_queries(store_dir: Path, ext: str, target_mod: int, target_sig: 
             GROUP BY s.signal_name;
         """,
         "q3_first_x": f"""
-            SELECT module_id, epoch_id, first_x_time
+            SELECT module_id, epoch_id, first_x_time, last_x_time
             FROM {read_fn}('{idx_f}')
-            WHERE has_x = true AND first_x_time >= {min_x_t}::UBIGINT
-            ORDER BY first_x_time ASC LIMIT 1;
+            WHERE has_x = true AND last_x_time >= {min_x_t}::UBIGINT
+            ORDER BY epoch_id ASC, first_x_time ASC LIMIT 1;
         """,
         "q4_axi_stall_asof_join": f"""
-            WITH ev AS MATERIALIZED (
-              SELECT s.signal_name, e.dt, e.val_u64
+            WITH meta AS MATERIALIZED (
+              SELECT t_start, t_end, tick_step,
+                     ((t_end - t_start) // tick_step)::UINTEGER AS epoch_dt_end
+              FROM {read_fn}('{idx_f}') WHERE epoch_id={q4_epoch} LIMIT 1
+            ),
+            raw AS MATERIALIZED (
+              SELECT s.signal_name, 0::UINTEGER AS dt, t0.val_u64, t0.xz_u64
+              FROM {read_fn}('{t0_q4}') t0
+              JOIN {read_fn}('{sig_f}') s USING (signal_id)
+              WHERE t0.module_id = {target_mod}
+                AND s.signal_name IN ('{Q4_VALID_NAME}', '{Q4_READY_NAME}')
+              UNION ALL
+              SELECT s.signal_name, e.dt, e.val_u64, e.xz_u64
               FROM {read_fn}('{ev_q4}') e
               JOIN {read_fn}('{sig_f}') s USING (signal_id)
               WHERE e.module_id = {target_mod}
                 AND s.signal_name IN ('{Q4_VALID_NAME}', '{Q4_READY_NAME}')
             ),
-            v AS (SELECT dt, val_u64 AS v FROM ev WHERE signal_name = '{Q4_VALID_NAME}'),
-            r AS (SELECT dt, val_u64 AS r FROM ev WHERE signal_name = '{Q4_READY_NAME}')
-            SELECT count(*) AS stalls FROM v ASOF JOIN r ON v.dt >= r.dt
-            WHERE v.v = 1 AND COALESCE(r.r, 0) = 0;
+            grid AS (SELECT DISTINCT dt FROM raw),
+            spans AS (
+              SELECT g.dt, LEAD(g.dt, 1, m.epoch_dt_end) OVER (ORDER BY g.dt) AS next_dt
+              FROM grid g CROSS JOIN meta m
+            ),
+            v AS (SELECT dt, val_u64 AS v, xz_u64 AS xz FROM raw WHERE signal_name = '{Q4_VALID_NAME}'),
+            r AS (SELECT dt, val_u64 AS r, xz_u64 AS xz FROM raw WHERE signal_name = '{Q4_READY_NAME}')
+            SELECT count(*) AS stall_intervals,
+                   COALESCE(SUM((sp.next_dt - sp.dt)::UBIGINT * m.tick_step), 0) AS stalled_ticks
+            FROM spans sp
+            ASOF JOIN v ON sp.dt >= v.dt
+            ASOF JOIN r ON sp.dt >= r.dt
+            CROSS JOIN meta m
+            WHERE v.xz = 0 AND v.v = 1 AND r.xz = 0 AND r.r = 0;
         """,
     }
 
@@ -163,7 +185,7 @@ def main():
 
     report = {
         "target": "CHIPS Alliance VeeR EH1 (CoreMark)",
-        "schema_version": "v2_dt_u32",
+        "schema_version": "v2.1_ieee1800_hive",
         "workloads": {},
     }
 
@@ -182,15 +204,17 @@ def main():
         }
 
         configs = [
-            ("vortex_compact_e10k", "vortex", "compact", 10_000),
-            ("vortex_compact_e50k", "vortex", "compact", 50_000),
-            ("parquet_e10k",        "parquet", "compact", 10_000),
-            ("parquet_e50k",        "parquet", "compact", 50_000),
+            ("vortex_compact_e10k",         "vortex",  "compact", 10_000, []),
+            ("vortex_compact_e50k",         "vortex",  "compact", 50_000, []),
+            ("parquet_rg64k_e10k",          "parquet", "compact", 10_000, ["--parquet-row-group-rows", "65536"]),
+            ("parquet_rg8k_pageidx_e10k",   "parquet", "compact", 10_000, ["--parquet-row-group-rows", "8192", "--parquet-page-index"]),
+            ("parquet_rg64k_e50k",          "parquet", "compact", 50_000, ["--parquet-row-group-rows", "65536"]),
+            ("parquet_rg8k_pageidx_e50k",   "parquet", "compact", 50_000, ["--parquet-row-group-rows", "8192", "--parquet-page-index"]),
         ]
         if cycles == 100_000:
-            configs.insert(2, ("vortex_default_e10k", "vortex", "default", 10_000))
+            configs.insert(2, ("vortex_default_e10k", "vortex", "default", 10_000, []))
 
-        for label, fmt, comp, ep_cyc in configs:
+        for label, fmt, comp, ep_cyc, extra_args in configs:
             ep_ticks = ep_cyc * TICKS_PER_CYCLE
             out_dir = ROOT / f"out/{name}_{label}"
             print(f"  -> ingest {label} ...", flush=True)
@@ -202,6 +226,7 @@ def main():
                 "--out-dir", str(out_dir),
                 "--format", fmt,
                 "--compression", comp,
+                *extra_args,
             ]
             out_s, _ = run_cmd(cmd)
             man = json.loads(out_s)

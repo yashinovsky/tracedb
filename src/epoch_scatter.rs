@@ -8,7 +8,7 @@ use vortex::VortexSessionDefault;
 use vortex::session::VortexSession;
 use wellen::{SignalValueRef, simple};
 
-use crate::baselines::parquet_io::write_parquet_batch;
+use crate::baselines::parquet_io::{ParquetOptions, write_parquet_batch};
 use crate::bitvec4::BitVec4;
 use crate::slang_catalog::{SignalCatalog, build_signal_catalog, parse_slang_ast_json};
 use crate::vortex_io::{
@@ -88,17 +88,36 @@ struct ModEpochStats {
     has_x: bool,
     has_z: bool,
     first_x_time: Option<u64>,
+    last_x_time: Option<u64>,
+    has_new_x: bool,
+    first_new_x_time: Option<u64>,
+    last_new_x_time: Option<u64>,
 }
 
 impl ModEpochStats {
     #[inline]
-    fn record_x_z(&mut self, t: u64, has_x: bool, has_z: bool) {
+    fn record_x_z(&mut self, t: u64, has_x: bool, has_z: bool, is_new_x: bool) {
         if has_x {
             self.has_x = true;
             self.first_x_time = Some(match self.first_x_time {
                 Some(prev) => prev.min(t),
                 None => t,
             });
+            self.last_x_time = Some(match self.last_x_time {
+                Some(prev) => prev.max(t),
+                None => t,
+            });
+            if is_new_x {
+                self.has_new_x = true;
+                self.first_new_x_time = Some(match self.first_new_x_time {
+                    Some(prev) => prev.min(t),
+                    None => t,
+                });
+                self.last_new_x_time = Some(match self.last_new_x_time {
+                    Some(prev) => prev.max(t),
+                    None => t,
+                });
+            }
         }
         if has_z {
             self.has_z = true;
@@ -113,6 +132,7 @@ pub async fn run_ingest(
     out_dir: &Path,
     format: OutputFormat,
     compression: VortexCompression,
+    parquet_opts: ParquetOptions,
 ) -> Result<Manifest> {
     let t0 = Instant::now();
     tokio::fs::create_dir_all(out_dir).await?;
@@ -144,7 +164,7 @@ pub async fn run_ingest(
             write_vortex_batch(&session, vtx_strategy.clone(), sig_batch, &sig_path).await?;
         }
         OutputFormat::Parquet => {
-            write_parquet_batch(&sig_batch, &sig_path)?;
+            write_parquet_batch(&sig_batch, &sig_path, parquet_opts)?;
         }
     }
 
@@ -215,13 +235,17 @@ pub async fn run_ingest(
                     cur.pos += 1;
                 }
 
-                // If there is a change exactly at t_start, incorporate into T0 snapshot AND also record in events
-                // so both T0 and events agree identically at t == t_start (zero ASOF tie ambiguity).
+                // If there is a change exactly at t_start, fold it into the T0 snapshot and advance
+                // `cur.pos` so `events` strictly contains `t_start < t < t_end` (`dt > 0`).
+                let mut t0_new_x = false;
                 if cur.pos < cur.changes.len() && cur.changes[cur.pos].0 == t_start {
+                    let prev_has_x = cur.curr.has_x;
                     cur.curr = cur.changes[cur.pos].1.clone();
+                    t0_new_x = !prev_has_x && cur.curr.has_x;
+                    cur.pos += 1;
                 }
 
-                // Emit T0 snapshot at t_start
+                // Emit T0 snapshot at t_start (post-edge state at dt = 0)
                 t0_cols[local_e].push(
                     sig.module_id,
                     sig.signal_id,
@@ -230,12 +254,14 @@ pub async fn run_ingest(
                     cur.curr.xz_u64,
                     cur.curr.val_bin.clone(),
                     cur.curr.xz_bin.clone(),
+                    sig.is_wide && cur.curr.has_x,
                 );
-                st.record_x_z(t_start, cur.curr.has_x, cur.curr.has_z);
+                st.record_x_z(t_start, cur.curr.has_x, cur.curr.has_z, t0_new_x);
 
-                // Emit all events with t_start <= t < t_end
+                // Emit all events strictly with t_start < t < t_end (dt > 0)
                 while cur.pos < cur.changes.len() && cur.changes[cur.pos].0 < t_end {
                     let (t, ref bv) = cur.changes[cur.pos];
+                    let is_new_x = !cur.curr.has_x && bv.has_x;
                     ev_cols[local_e].push(
                         sig.module_id,
                         sig.signal_id,
@@ -244,22 +270,23 @@ pub async fn run_ingest(
                         bv.xz_u64,
                         bv.val_bin.clone(),
                         bv.xz_bin.clone(),
+                        sig.is_wide && bv.has_x,
                     );
                     st.event_count += 1;
-                    st.record_x_z(t, bv.has_x, bv.has_z);
+                    st.record_x_z(t, bv.has_x, bv.has_z, is_new_x);
                     cur.curr = bv.clone();
                     cur.pos += 1;
                 }
             }
         }
 
-        // Flush this window's Epoch Files
+        // Flush this window's Epoch Files in Hive-partitioned directories (`e=<id>/0.<ext>`)
         for (local_e, (t0_c, ev_c)) in t0_cols.into_iter().zip(ev_cols.into_iter()).enumerate() {
             let epoch_id = win_start + local_e as u32;
             let t_start = epoch_id as u64 * epoch_size;
             let t_end = t_start + epoch_size;
-            let t0_rel = format!("t0_snapshots/e={epoch_id}.{ext}");
-            let ev_rel = format!("events/e={epoch_id}.{ext}");
+            let t0_rel = format!("t0_snapshots/e={epoch_id}/0.{ext}");
+            let ev_rel = format!("events/e={epoch_id}/0.{ext}");
             total_events += ev_c.len() as u64;
             let tick_step = compute_tick_step(t_start, &ev_c.t);
 
@@ -274,8 +301,8 @@ pub async fn run_ingest(
                     write_vortex_batch(&session, vtx_strategy.clone(), ev_batch, &ev_full).await?;
                 }
                 OutputFormat::Parquet => {
-                    write_parquet_batch(&t0_batch, &t0_full)?;
-                    write_parquet_batch(&ev_batch, &ev_full)?;
+                    write_parquet_batch(&t0_batch, &t0_full, parquet_opts)?;
+                    write_parquet_batch(&ev_batch, &ev_full, parquet_opts)?;
                 }
             }
 
@@ -290,6 +317,10 @@ pub async fn run_ingest(
                     has_x: st.has_x,
                     has_z: st.has_z,
                     first_x_time: st.first_x_time,
+                    last_x_time: st.last_x_time,
+                    has_new_x: st.has_new_x,
+                    first_new_x_time: st.first_new_x_time,
+                    last_new_x_time: st.last_new_x_time,
                     t0_path: t0_rel.clone(),
                     events_path: ev_rel.clone(),
                 });
@@ -307,7 +338,7 @@ pub async fn run_ingest(
             write_vortex_batch(&session, vtx_strategy, idx_batch, &idx_path).await?;
         }
         OutputFormat::Parquet => {
-            write_parquet_batch(&idx_batch, &idx_path)?;
+            write_parquet_batch(&idx_batch, &idx_path, parquet_opts)?;
         }
     }
 
@@ -315,9 +346,9 @@ pub async fn run_ingest(
         format: ext.to_string(),
         compression: match format {
             OutputFormat::Vortex => compression.as_str().to_string(),
-            OutputFormat::Parquet => "zstd_l3_delta_dt".to_string(),
+            OutputFormat::Parquet => parquet_opts.label(),
         },
-        schema_version: "v2_dt_u32".to_string(),
+        schema_version: "v2.1_ieee1800_hive".to_string(),
         vortex_crate_version: "0.95.0".to_string(),
         source_waveform: waveform_path.display().to_string(),
         slang_json: slang_json_path.display().to_string(),

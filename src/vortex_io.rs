@@ -26,6 +26,10 @@ pub struct ChunkIndexRow {
     pub has_x: bool,
     pub has_z: bool,
     pub first_x_time: Option<u64>,
+    pub last_x_time: Option<u64>,
+    pub has_new_x: bool,
+    pub first_new_x_time: Option<u64>,
+    pub last_new_x_time: Option<u64>,
     pub t0_path: String,
     pub events_path: String,
 }
@@ -55,6 +59,10 @@ pub fn chunk_index_schema() -> Arc<Schema> {
         Field::new("has_x", DataType::Boolean, false),
         Field::new("has_z", DataType::Boolean, false),
         Field::new("first_x_time", DataType::UInt64, true),
+        Field::new("last_x_time", DataType::UInt64, true),
+        Field::new("has_new_x", DataType::Boolean, false),
+        Field::new("first_new_x_time", DataType::UInt64, true),
+        Field::new("last_new_x_time", DataType::UInt64, true),
         Field::new("t0_path", DataType::Utf8, false),
         Field::new("events_path", DataType::Utf8, false),
     ]))
@@ -69,6 +77,7 @@ pub fn t0_snapshot_schema() -> Arc<Schema> {
         Field::new("xz_u64", DataType::UInt64, false),
         Field::new("val_bin", DataType::Binary, true),
         Field::new("xz_bin", DataType::Binary, true),
+        Field::new("has_x_wide", DataType::Boolean, false),
     ]))
 }
 
@@ -81,6 +90,7 @@ pub fn events_schema() -> Arc<Schema> {
         Field::new("xz_u64", DataType::UInt64, false),
         Field::new("val_bin", DataType::Binary, true),
         Field::new("xz_bin", DataType::Binary, true),
+        Field::new("has_x_wide", DataType::Boolean, false),
     ]))
 }
 
@@ -135,6 +145,10 @@ pub fn chunk_index_to_batch(rows: &[ChunkIndexRow]) -> Result<RecordBatch> {
     let mut has_x = Vec::with_capacity(n);
     let mut has_z = Vec::with_capacity(n);
     let mut first_x_time = Vec::with_capacity(n);
+    let mut last_x_time = Vec::with_capacity(n);
+    let mut has_new_x = Vec::with_capacity(n);
+    let mut first_new_x_time = Vec::with_capacity(n);
+    let mut last_new_x_time = Vec::with_capacity(n);
     let mut t0_path = Vec::with_capacity(n);
     let mut events_path = Vec::with_capacity(n);
 
@@ -148,6 +162,10 @@ pub fn chunk_index_to_batch(rows: &[ChunkIndexRow]) -> Result<RecordBatch> {
         has_x.push(r.has_x);
         has_z.push(r.has_z);
         first_x_time.push(r.first_x_time);
+        last_x_time.push(r.last_x_time);
+        has_new_x.push(r.has_new_x);
+        first_new_x_time.push(r.first_new_x_time);
+        last_new_x_time.push(r.last_new_x_time);
         t0_path.push(r.t0_path.as_str());
         events_path.push(r.events_path.as_str());
     }
@@ -164,6 +182,10 @@ pub fn chunk_index_to_batch(rows: &[ChunkIndexRow]) -> Result<RecordBatch> {
             Arc::new(BooleanArray::from(has_x)),
             Arc::new(BooleanArray::from(has_z)),
             Arc::new(UInt64Array::from(first_x_time)),
+            Arc::new(UInt64Array::from(last_x_time)),
+            Arc::new(BooleanArray::from(has_new_x)),
+            Arc::new(UInt64Array::from(first_new_x_time)),
+            Arc::new(UInt64Array::from(last_new_x_time)),
             Arc::new(StringArray::from(t0_path)),
             Arc::new(StringArray::from(events_path)),
         ],
@@ -179,9 +201,11 @@ pub struct EventColumns {
     pub xz_u64: Vec<u64>,
     pub val_bin: Vec<Option<Vec<u8>>>,
     pub xz_bin: Vec<Option<Vec<u8>>>,
+    pub has_x_wide: Vec<bool>,
 }
 
 impl EventColumns {
+    #[allow(clippy::too_many_arguments)]
     pub fn push(
         &mut self,
         module_id: u16,
@@ -191,6 +215,7 @@ impl EventColumns {
         xz_u64: u64,
         val_bin: Option<Vec<u8>>,
         xz_bin: Option<Vec<u8>>,
+        has_x_wide: bool,
     ) {
         self.module_id.push(module_id);
         self.signal_id.push(signal_id);
@@ -199,6 +224,7 @@ impl EventColumns {
         self.xz_u64.push(xz_u64);
         self.val_bin.push(val_bin);
         self.xz_bin.push(xz_bin);
+        self.has_x_wide.push(has_x_wide);
     }
 
     pub fn len(&self) -> usize {
@@ -219,17 +245,19 @@ impl EventColumns {
                 Arc::new(UInt64Array::from(self.xz_u64)),
                 Arc::new(BinaryArray::from(val_bin_refs)),
                 Arc::new(BinaryArray::from(xz_bin_refs)),
+                Arc::new(BooleanArray::from(self.has_x_wide)),
             ],
         )?)
     }
 
-    /// Encode epoch-local timestamps as `dt: UInt32 = (t - t_start) / tick_step`.
+    /// Encode epoch-local timestamps as `dt: UInt32 = (t - t_start) / tick_step` (strictly `dt > 0`).
     pub fn into_events_batch(self, t_start: u64, tick_step: u64) -> Result<RecordBatch> {
         let mut dt_vec = Vec::with_capacity(self.t.len());
         for t in self.t {
             let delta = t
                 .checked_sub(t_start)
                 .context("event timestamp before epoch t_start")?;
+            debug_assert!(delta > 0, "events must have strictly dt > 0 (t_start belongs in t0_snapshots)");
             debug_assert_eq!(delta % tick_step, 0, "timestamp not divisible by tick_step");
             let q = delta / tick_step;
             let dt = u32::try_from(q).with_context(|| {
@@ -252,6 +280,7 @@ impl EventColumns {
                 Arc::new(UInt64Array::from(self.xz_u64)),
                 Arc::new(BinaryArray::from(val_bin_refs)),
                 Arc::new(BinaryArray::from(xz_bin_refs)),
+                Arc::new(BooleanArray::from(self.has_x_wide)),
             ],
         )?)
     }

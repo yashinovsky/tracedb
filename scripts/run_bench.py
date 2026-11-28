@@ -38,10 +38,12 @@ def time_duckdb_queries(store_dir: Path, ext: str, target_mod: int, target_sig: 
     load_stmt = "LOAD vortex;" if ext == "vortex" else ""
     sig_f = store_dir / f"signals.{ext}"
     idx_f = store_dir / f"chunk_index.{ext}"
-    t0_f = store_dir / f"t0_snapshots/e={epoch_id}.{ext}"
-    ev_f = store_dir / f"events/e={epoch_id}.{ext}"
-    ev_x = store_dir / f"events/e={x_epoch}.{ext}"
-    ev_q4 = store_dir / f"events/e={q4_epoch}.{ext}"
+    t0_f = store_dir / f"t0_snapshots/e={epoch_id}/0.{ext}"
+    ev_f = store_dir / f"events/e={epoch_id}/0.{ext}"
+    t0_x = store_dir / f"t0_snapshots/e={x_epoch}/0.{ext}"
+    ev_x = store_dir / f"events/e={x_epoch}/0.{ext}"
+    t0_q4 = store_dir / f"t0_snapshots/e={q4_epoch}/0.{ext}"
+    ev_q4 = store_dir / f"events/e={q4_epoch}/0.{ext}"
 
     queries = {
         "q1_asof_single": f"""
@@ -81,30 +83,64 @@ def time_duckdb_queries(store_dir: Path, ext: str, target_mod: int, target_sig: 
         """,
         "q3_first_x": f"""
             WITH hit AS MATERIALIZED (
-              SELECT module_id, epoch_id, t_start, tick_step, first_x_time,
-                     ((first_x_time - t_start) // tick_step)::UINTEGER AS x_dt
+              SELECT module_id, epoch_id, t_start, tick_step,
+                     CASE
+                       WHEN {min_x_t}::UBIGINT <= t_start THEN 0::UINTEGER
+                       ELSE (({min_x_t}::UBIGINT - t_start + tick_step - 1) // tick_step)::UINTEGER
+                     END AS min_dt
               FROM {read_fn}('{idx_f}')
-              WHERE has_x = true AND first_x_time >= {min_x_t}::UBIGINT
-              ORDER BY first_x_time ASC LIMIT 1
+              WHERE has_x = true AND last_x_time >= {min_x_t}::UBIGINT
+              ORDER BY epoch_id ASC, first_x_time ASC LIMIT 1
+            ),
+            x_rows AS (
+              SELECT t0.module_id, t0.signal_id, 0::UINTEGER AS dt, t0.val_u64, t0.xz_u64
+              FROM {read_fn}('{t0_x}') t0
+              JOIN hit h ON t0.module_id = h.module_id AND h.t_start >= {min_x_t}::UBIGINT
+              WHERE (t0.xz_u64 & t0.val_u64) <> 0 OR t0.has_x_wide
+              UNION ALL
+              SELECT e.module_id, e.signal_id, e.dt, e.val_u64, e.xz_u64
+              FROM {read_fn}('{ev_x}') e
+              JOIN hit h ON e.module_id = h.module_id AND e.dt >= h.min_dt
+              WHERE (e.xz_u64 & e.val_u64) <> 0 OR e.has_x_wide
             )
             SELECT s.full_path, s.rtl_file, s.rtl_line,
-                   (h.t_start + e.dt::UBIGINT * h.tick_step) AS t, e.val_u64, e.xz_u64
-            FROM {read_fn}('{ev_x}') e
-            JOIN hit h ON e.module_id = h.module_id AND e.dt = h.x_dt
-            JOIN {read_fn}('{sig_f}') s ON e.signal_id = s.signal_id
-            WHERE (e.xz_u64 & (~e.val_u64)) <> 0;
+                   (h.t_start + x.dt::UBIGINT * h.tick_step) AS t, x.val_u64, x.xz_u64
+            FROM x_rows x
+            CROSS JOIN hit h
+            JOIN {read_fn}('{sig_f}') s ON x.signal_id = s.signal_id
+            ORDER BY x.dt ASC LIMIT 1;
         """,
         "q4_stall_asof_join": f"""
-            WITH ev AS MATERIALIZED (
-              SELECT s.signal_name, e.dt, e.val_u64
+            WITH meta AS MATERIALIZED (
+              SELECT t_start, t_end, tick_step,
+                     ((t_end - t_start) // tick_step)::UINTEGER AS epoch_dt_end
+              FROM {read_fn}('{idx_f}') WHERE epoch_id={q4_epoch} LIMIT 1
+            ),
+            raw AS MATERIALIZED (
+              SELECT s.signal_name, 0::UINTEGER AS dt, t0.val_u64, t0.xz_u64
+              FROM {read_fn}('{t0_q4}') t0
+              JOIN {read_fn}('{sig_f}') s USING (signal_id)
+              WHERE t0.module_id = {target_mod} AND s.signal_name IN ('mem_valid', 'mem_ready')
+              UNION ALL
+              SELECT s.signal_name, e.dt, e.val_u64, e.xz_u64
               FROM {read_fn}('{ev_q4}') e
               JOIN {read_fn}('{sig_f}') s USING (signal_id)
               WHERE e.module_id = {target_mod} AND s.signal_name IN ('mem_valid', 'mem_ready')
             ),
-            v AS (SELECT dt, val_u64 AS v FROM ev WHERE signal_name = 'mem_valid'),
-            r AS (SELECT dt, val_u64 AS r FROM ev WHERE signal_name = 'mem_ready')
-            SELECT count(*) AS stalls FROM v ASOF JOIN r ON v.dt >= r.dt
-            WHERE v.v = 1 AND COALESCE(r.r, 0) = 0;
+            grid AS (SELECT DISTINCT dt FROM raw),
+            spans AS (
+              SELECT g.dt, LEAD(g.dt, 1, m.epoch_dt_end) OVER (ORDER BY g.dt) AS next_dt
+              FROM grid g CROSS JOIN meta m
+            ),
+            v AS (SELECT dt, val_u64 AS v, xz_u64 AS xz FROM raw WHERE signal_name = 'mem_valid'),
+            r AS (SELECT dt, val_u64 AS r, xz_u64 AS xz FROM raw WHERE signal_name = 'mem_ready')
+            SELECT count(*) AS stall_intervals,
+                   COALESCE(SUM((sp.next_dt - sp.dt)::UBIGINT * m.tick_step), 0) AS stalled_ticks
+            FROM spans sp
+            ASOF JOIN v ON sp.dt >= v.dt
+            ASOF JOIN r ON sp.dt >= r.dt
+            CROSS JOIN meta m
+            WHERE v.xz = 0 AND v.v = 1 AND r.xz = 0 AND r.r = 0;
         """,
     }
 
@@ -187,7 +223,7 @@ def time_sqlite_queries(db_path: Path, target_mod: int, target_sig: int,
     q2 = measure(run_q2)
 
     q3 = measure(lambda: cur.execute(
-        "SELECT signal_id, MIN(t) FROM events WHERE t>=? AND (xz_u64 & (~val_u64)) <> 0",
+        "SELECT signal_id, MIN(t) FROM events WHERE t>=? AND (xz_u64 & val_u64) <> 0",
         (min_x_t,),
     ).fetchone(), runs=3)
 
@@ -244,7 +280,7 @@ def main():
         ("L_10M",  ROOT / "traces/picorv32_l.fst", None,                           10_000_000, 8_500_000),
     ]
 
-    report = {"schema_version": "v2_dt_u32", "workloads": {}, "epoch_sweep_L": {}}
+    report = {"schema_version": "v2.1_ieee1800_hive", "workloads": {}, "epoch_sweep_L": {}}
 
     for name, fst_path, vcd_path, cycles, x_fault_cycle in workloads:
         if not fst_path.exists():

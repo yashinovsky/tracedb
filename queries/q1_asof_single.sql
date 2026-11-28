@@ -1,5 +1,5 @@
 LOAD vortex;
--- Q1: Exact 4-state ASOF value of one signal at timestamp T (v2_dt_u32 epoch-local dt)
+-- Q1: Exact 4-state ASOF value of one signal at timestamp T (v2.1_ieee1800_hive)
 -- Replace STORE_DIR, TARGET_MOD, TARGET_SIG, TARGET_T, EPOCH_ID
 WITH meta AS MATERIALIZED (
   SELECT t_start, tick_step,
@@ -10,11 +10,11 @@ WITH meta AS MATERIALIZED (
 ),
 candidates AS (
   SELECT 0::UINTEGER AS dt, val_u64, xz_u64, val_bin, xz_bin
-  FROM read_vortex('STORE_DIR/t0_snapshots/e=EPOCH_ID.vortex')
+  FROM read_vortex('STORE_DIR/t0_snapshots/e=EPOCH_ID/0.vortex')
   WHERE module_id = TARGET_MOD AND signal_id = TARGET_SIG
   UNION ALL
   SELECT e.dt, e.val_u64, e.xz_u64, e.val_bin, e.xz_bin
-  FROM read_vortex('STORE_DIR/events/e=EPOCH_ID.vortex') e, meta m
+  FROM read_vortex('STORE_DIR/events/e=EPOCH_ID/0.vortex') e, meta m
   WHERE e.module_id = TARGET_MOD
     AND e.signal_id = TARGET_SIG
     AND e.dt <= m.target_dt

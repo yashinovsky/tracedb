@@ -381,16 +381,19 @@ pub fn build_signal_catalog(
         visit_scope(hierarchy, top_scope, "", slang_map, &mut by_ref);
     }
 
-    // Assign module_ids: 0 = unmatched fallback, 1..M = matched module paths sorted alphabetically.
-    let mut matched_mod_set: BTreeMap<String, u16> = BTreeMap::new();
+    // Assign module_ids by unique hierarchy scope (`module_path`), preserving module-level
+    // zone pruning even for unmatched Verilator shim/interface wires instead of lumping them
+    // into a single `module_id = 0` bucket. (`matched` / `rtl_file` / `rtl_line` still reflect
+    // strict `slang` AST coverage.)
+    let mut mod_set: BTreeMap<String, u16> = BTreeMap::new();
     for entry in by_ref.values() {
-        if entry.matched {
-            matched_mod_set.entry(entry.module_path.clone()).or_insert(0);
+        if !entry.module_path.is_empty() {
+            mod_set.entry(entry.module_path.clone()).or_insert(0);
         }
     }
     let mut module_paths: BTreeMap<u16, String> = BTreeMap::new();
-    module_paths.insert(0, "__unmatched__".to_string());
-    for (idx, (mpath, mid)) in matched_mod_set.iter_mut().enumerate() {
+    module_paths.insert(0, "__root__".to_string());
+    for (idx, (mpath, mid)) in mod_set.iter_mut().enumerate() {
         let id = (idx + 1) as u16;
         *mid = id;
         module_paths.insert(id, mpath.clone());
@@ -399,11 +402,7 @@ pub fn build_signal_catalog(
     let mut entries: Vec<(u16, RawEntry)> = by_ref
         .into_values()
         .map(|e| {
-            let mid = if e.matched {
-                *matched_mod_set.get(&e.module_path).unwrap_or(&0)
-            } else {
-                0
-            };
+            let mid = *mod_set.get(&e.module_path).unwrap_or(&0);
             (mid, e)
         })
         .collect();

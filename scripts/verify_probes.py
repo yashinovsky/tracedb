@@ -66,8 +66,8 @@ def main() -> int:
 
     for epoch_id, items in sorted(by_epoch.items()):
         t_start, tick_step = epoch_meta[epoch_id]
-        t0_file = store_dir / f"t0_snapshots/e={epoch_id}.{ext}"
-        ev_file = store_dir / f"events/e={epoch_id}.{ext}"
+        t0_file = store_dir / f"t0_snapshots/e={epoch_id}/0.{ext}"
+        ev_file = store_dir / f"events/e={epoch_id}/0.{ext}"
         values_sql = ",\n".join(
             f"({idx}, {p['module_id']}::USMALLINT, {p['signal_id']}::UINTEGER, {(int(p['target_t']) - t_start) // tick_step}::UINTEGER)"
             for idx, p in items
