@@ -1,4 +1,4 @@
-# TraceDB (`tracedb-stage1`)
+# TraceDB
 
 > **Apache-2.0** open columnar 4-state RTL waveform specification & Rust workspace (`LF Vortex 0.95 Compact` + `DuckDB 2.0 LTS` + `slang 12.2` + `MCP`).
 
@@ -86,8 +86,8 @@ cargo build --release --workspace
 Anyone cloning this repository on macOS (Homebrew) or Linux can reproduce all 4 hardware tiers end-to-end:
 
 ```bash
-git clone https://github.com/yashinovsky/tracedb-stage1.git
-cd tracedb-stage1
+git clone https://github.com/yashinovsky/tracedb.git
+cd tracedb
 
 # Full reproduction: installs tools & DuckDB vortex extension, builds workspace binaries,
 # clones RTL fixtures, generates traces & slang ASTs, verifies 4,000 probes,
