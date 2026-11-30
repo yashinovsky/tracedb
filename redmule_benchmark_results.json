@@ -189,7 +189,7 @@
         }
       },
       "wellen_fst": {
-        "waveform": "/Users/benny/experiments/eda/tracedb-stage1/traces/redmule_10k.fst",
+        "waveform": "traces/redmule_10k.fst",
         "open_and_load_all_ms": 4923.997542,
         "q1_asof_single_ms": 0.0004667,
         "q2_asof_module_ms": 0.0184084,
@@ -200,7 +200,7 @@
         "q4_stall_ms": 0.01525
       },
       "wellen_vcd": {
-        "waveform": "/Users/benny/experiments/eda/tracedb-stage1/traces/redmule_10k.vcd",
+        "waveform": "traces/redmule_10k.vcd",
         "open_and_load_all_ms": 1491.42675,
         "q1_asof_single_ms": 0.0005833500000000001,
         "q2_asof_module_ms": 0.0213334,
@@ -362,7 +362,7 @@
         }
       },
       "wellen_fst": {
-        "waveform": "/Users/benny/experiments/eda/tracedb-stage1/traces/redmule_50k.fst",
+        "waveform": "traces/redmule_50k.fst",
         "open_and_load_all_ms": 26268.663624999997,
         "q1_asof_single_ms": 0.00013335000000000002,
         "q2_asof_module_ms": 0.0174832,

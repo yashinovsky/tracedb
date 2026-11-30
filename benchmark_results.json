@@ -121,7 +121,7 @@
         "stdout": "SQLite wrote 2216119 events (80977920 bytes) in 1437 ms"
       },
       "wellen_fst": {
-        "waveform": "/Users/benny/experiments/eda/tracedb-stage1/traces/picorv32_s.fst",
+        "waveform": "traces/picorv32_s.fst",
         "open_and_load_all_ms": 260.546042,
         "q1_asof_single_ms": 0.0002771,
         "q2_asof_module_ms": 0.0251666,
@@ -132,7 +132,7 @@
         "q4_stall_ms": 0.268125
       },
       "wellen_vcd": {
-        "waveform": "/Users/benny/experiments/eda/tracedb-stage1/traces/picorv32_s.vcd",
+        "waveform": "traces/picorv32_s.vcd",
         "open_and_load_all_ms": 129.924375,
         "q1_asof_single_ms": 0.00017085,
         "q2_asof_module_ms": 0.026108400000000004,
@@ -263,7 +263,7 @@
         "stdout": "SQLite wrote 22802456 events (944840704 bytes) in 14840 ms"
       },
       "wellen_fst": {
-        "waveform": "/Users/benny/experiments/eda/tracedb-stage1/traces/picorv32_m.fst",
+        "waveform": "traces/picorv32_m.fst",
         "open_and_load_all_ms": 2261.769333,
         "q1_asof_single_ms": 0.0007,
         "q2_asof_module_ms": 0.0671582,
@@ -274,7 +274,7 @@
         "q4_stall_ms": 1.4425830000000002
       },
       "wellen_vcd": {
-        "waveform": "/Users/benny/experiments/eda/tracedb-stage1/traces/picorv32_m.vcd",
+        "waveform": "traces/picorv32_m.vcd",
         "open_and_load_all_ms": 768.965542,
         "q1_asof_single_ms": 0.0010146,
         "q2_asof_module_ms": 0.0529334,
@@ -405,7 +405,7 @@
         "stdout": "SQLite wrote 233720175 events (9998102528 bytes) in 163482 ms"
       },
       "wellen_fst": {
-        "waveform": "/Users/benny/experiments/eda/tracedb-stage1/traces/picorv32_l.fst",
+        "waveform": "traces/picorv32_l.fst",
         "open_and_load_all_ms": 23060.756083,
         "q1_asof_single_ms": 0.00115205,
         "q2_asof_module_ms": 0.2472166,

@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-BIN = ROOT / "target/release/tracedb-stage1"
+BIN = ROOT / "target/release/tracedb-ingest"
 AST = ROOT / "out/cv32e40p_build/cv32e40p_ast.json"
 DUCK_HOME = os.environ.get("DUCKDB_HOME") or (
     str(ROOT) if (ROOT / ".duckdb").exists() else os.path.expanduser("~")

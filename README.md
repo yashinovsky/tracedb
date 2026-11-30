@@ -1,8 +1,29 @@
-# TraceDB (`tracedb-stage1`)
+# TraceDB
 
-> **Apache-2.0** open columnar 4-state RTL waveform specification & Rust workspace (`LF Vortex 0.95 Compact` + `DuckDB 2.0 LTS` + `slang 12.2` + `MCP`).
+> **Apache-2.0** open columnar 4-state RTL waveform specification & Rust workspace (`LF Vortex` + `Apache Arrow` + `DuckDB 2.0 LTS` + `slang 12.2` + `MCP`).
 
-Serverless, **SQL- and agent-queryable 4-state columnar waveform store** aligned with `slang 12.2` RTL metadata — benchmarked head-to-head against raw **`FST`** (`wellen`) across **4 open-source silicon targets** spanning `329` to `46,738` signals (including a `10,474`-signal authentic 4-state 8-core `CV32E40P` cluster).
+[![CI](https://github.com/yashinovsky/tracedb/actions/workflows/ci.yml/badge.svg)](https://github.com/yashinovsky/tracedb/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
+---
+
+## Why TraceDB? — The Problem We Are Solving
+
+Hardware verification teams run thousands of nightly RTL simulation seeds that dump gigabytes to terabytes of waveform traces (`VCD`, `FST`, `FSDB`, `VWDB`, `QWAVE`). Yet **waveform formats were designed for one human dragging a GUI scrollbar — not for automated analytics, multi-seed regression triage, or AI verification agents**:
+
+- **Opaque single-file binaries (`FST` / `VCD`):** Opening a 10k–47k signal `FST` file to answer one stateless question costs **`7.8–26.3 s`** of cold decompression, and finding the first post-reset `X` across a chip requires scanning every signal (`0.4–2.9 s` warm, up to `29 s` cold). You cannot run a single declarative SQL query across 500 regression seeds.
+- **Commercial EDA lock-in (`FSDB` / `VWDB` / `QWAVE`):** Big-3 debug platforms offer proprietary analytics, but lock nightly traces behind closed binary formats and expensive per-seat licenses.
+- **Row-oriented databases don't scale:** Converting traces into row-oriented `SQLite` explodes storage by **`~46×` vs. `FST`** and stalls on deep traces (`14+ s` for `first_X`).
+
+### What TraceDB Solves
+
+**TraceDB is the open `Parquet + Iceberg` layer for RTL simulation waveforms.** It stores full IEEE 1800 4-state (`0`, `1`, `X`, `Z`) signal histories in an open, serverless columnar table format backed by **LF Vortex Compact** and queried by embedded **DuckDB 2.0** and an agent-ready **MCP server**:
+
+- **Near-`FST` disk footprint (`1.13×–1.67× FST` at 10k–46.7k signals)** via epoch-local `gcd`-quantized `dt: UInt32` timestamps, `T0` carry-in snapshots, and `Vortex Compact` (`Pco + Zstd + 8,192`-row `ZonedLayout`).
+- **Sub-20 ms stateless cold SQL (`1–19 ms` vs. `7.8–29 s` raw `FST`)** using Vortex's zero-parse FlatBuffers footer and per-`(module, epoch)` zone pruning.
+- **Native 4-state `X`-propagation pruning (`has_new_x`):** Distinguishes newly injected `non-X → X` transitions from static unreset datapath `X`s — pruning **`99.69%`** of chunks on an 8-core 4-state `CV32E40P` cluster (`8 ms` vs. `730 ms` warm / `8.5 s` cold `FST`).
+- **Zero-copy IEEE 1800 ABI & RTL provenance:** Exact `(aval, bval)` match to `vpi_user.h` (`s_vpi_vecval`) / SV DPI (`svLogicVecVal`), joined with `slang 12.2` AST metadata (`rtl_file:rtl_line`, up to `98.96%` coverage).
+- **Agent- & lakehouse-ready:** Exposes a zero-daemon `tracedb-mcp` server for AI coding/verification agents and a Hive / **Apache Iceberg**-ready partition layout for cross-seed regression lakes.
 
 - **Specification:** [docs/SPEC-v0.1.md](docs/SPEC-v0.1.md) (normative RFC-2119 format & table spec for `v2.1_ieee1800_hive` + multi-run `Apache Iceberg` lakehouse extension)
 - **License:** [LICENSE](LICENSE) (`Apache-2.0`)
@@ -16,7 +37,7 @@ Serverless, **SQL- and agent-queryable 4-state columnar waveform store** aligned
 |---|---|---|
 | [`crates/tracedb-core`](crates/tracedb-core) | `vortex`, `arrow`, `tokio` *(zero `wellen`)* | Pure IEEE 1800 `(aval, bval)` 4-state ABI (`BitVec4`, `from_vpi_words`), normative Arrow schemas (`signals`, `chunk_index`, `t0_snapshots`, `events`, `runs`, `coi_edges`), Vortex Compact writers, `compute_tick_step`, and Spec v0.1 golden conformance verifier |
 | [`crates/tracedb-slang`](crates/tracedb-slang) | `serde_json`, `anyhow` *(zero `wellen`/`vortex`)* | Standalone `slang 12.2 --ast-json-source-info --ast-json-detailed-types` parser resolving deduplicated `InstanceBody` references, `GenerateBlockArray` scopes, packed widths, and `rtl_file:rtl_line` lookups |
-| [`crates/tracedb-ingest`](crates/tracedb-ingest) | `tracedb-core`, `tracedb-slang`, `wellen`, `clap` | Offline `FST`/`VCD` → Vortex ingestor, `wellen` oracle/prober, golden conformance CLI (`tracedb-ingest`, plus backward-compatible `tracedb-stage1` & `hello_vortex` binaries) |
+| [`crates/tracedb-ingest`](crates/tracedb-ingest) | `tracedb-core`, `tracedb-slang`, `wellen`, `clap` | Offline `FST`/`VCD` → Vortex ingestor, `wellen` oracle/prober, golden conformance CLI (`tracedb-ingest`), and `hello_vortex` smoke binary |
 | [`crates/tracedb-mcp`](crates/tracedb-mcp) | `serde_json`, `clap`, `anyhow` | Zero-daemon stdio JSON-RPC 2.0 **Model Context Protocol (MCP)** server backed by `DuckDB` + `Vortex` exposing `find_signals`, `first_new_x`, `asof_slice`, `handshake_stalls`, and read-only `query_sql` |
 
 ### Quickstart (Build, Test, Conformance & MCP)
@@ -38,7 +59,7 @@ cargo build --release --workspace
 ## Architecture (`v2.1_ieee1800_hive`, Spec `v0.1.0`)
 
 - **RTL Metadata (`tracedb-slang` + `tracedb-ingest`):** `slang 12.2 --ast-json-source-info --ast-json-detailed-types` resolves deduplicated `InstanceBody` references, `GenerateBlockArray` scopes, and nested packed structs, skipping compile-time `VarType::Parameter` constants and assigning per-scope `module_id`s (`0` signals in fallback `module_id = 0`) → `signals.vortex` (`module_id`, `signal_id`, `bit_width`, `rtl_file`, `rtl_line`).
-- **True IEEE 1800 4-State ABI (`tracedb-core::bitvec4`):** Matches `vpi_user.h` (`s_vpi_vecval`) / SV DPI (`svLogicVecVal`) directly (`00=0`, `10=1`, `11=X`, `01=Z`) for zero-copy Stage 2 live simulator capture, with native `UInt64` columns for `<= 64b`, masked little-endian binary (`val_bin`/`xz_bin`) for `> 64b` (verified up to `2,048` bits), and a `has_x_wide` flag.
+- **True IEEE 1800 4-State ABI (`tracedb-core::bitvec4`):** Matches `vpi_user.h` (`s_vpi_vecval`) / SV DPI (`svLogicVecVal`) directly (`00=0`, `10=1`, `11=X`, `01=Z`) for zero-copy live simulator capture, with native `UInt64` columns for `<= 64b`, masked little-endian binary (`val_bin`/`xz_bin`) for `> 64b` (verified up to `2,048` bits), and a `has_x_wide` flag.
 - **Hive-Partitioned Flat Epoch Layout (`tracedb-core::writer`):**
   - `t0_snapshots/e=<id>/0.vortex`: exact post-edge carry-forward state at `t_start` (`dt = 0`, `0.04%–0.44%` of disk).
   - `events/e=<id>/0.vortex`: strictly `dt > 0` (`dt: UInt32 = (t - t_start) / tick_step` via per-epoch `gcd`), sorted by `(module_id, signal_id, dt)` and compressed with **Vortex Compact** (`Pco` + `Zstd` + `8,192`-row `ZonedLayout`).
@@ -86,8 +107,8 @@ cargo build --release --workspace
 Anyone cloning this repository on macOS (Homebrew) or Linux can reproduce all 4 hardware tiers end-to-end:
 
 ```bash
-git clone https://github.com/yashinovsky/tracedb-stage1.git
-cd tracedb-stage1
+git clone https://github.com/yashinovsky/tracedb.git
+cd tracedb
 
 # Full reproduction: installs tools & DuckDB vortex extension, builds workspace binaries,
 # clones RTL fixtures, generates traces & slang ASTs, verifies 4,000 probes,
@@ -105,7 +126,7 @@ cd tracedb-stage1
 
 | Script | Purpose |
 |---|---|
-| `scripts/setup_env.sh` | Installs `duckdb` (2.0+), `icarus-verilog`, `sv2v`, `svlang` (`slang`), `verilator`, `bender`, `lz4`, DuckDB `vortex` extension, builds workspace release binaries, and runs the Phase 0 Hello Vortex smoke test |
+| `scripts/setup_env.sh` | Installs `duckdb` (2.0+), `icarus-verilog`, `sv2v`, `svlang` (`slang`), `verilator`, `bender`, `lz4`, DuckDB `vortex` extension, builds workspace release binaries, and runs the Hello Vortex smoke test |
 | `scripts/fetch_fixtures.sh [all\|picorv32\|cv32e40p\|veer\|redmule]` | Clones `YosysHQ/picorv32`, `openhwgroup/cv32e40p`, `chipsalliance/Cores-VeeR-EH1`, and `pulp-platform/redmule` (+ `bender checkout`) |
 | `scripts/gen_traces_picorv32.sh [--quick]` | Elaborates `PicoRV32` with `slang` and runs 4-state `iverilog` (`100k` / `1M` / `10M` cycles) |
 | `scripts/gen_traces_cv32e40p.sh [--quick]` | Converts `CV32E40P` via `sv2v`, elaborates original `.sv` with `slang`, and runs 8-core 4-state `iverilog` (`20k` / `100k` cycles) |
