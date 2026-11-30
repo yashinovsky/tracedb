@@ -5,7 +5,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BIN="$ROOT/target/release/tracedb-stage1"
+BIN="$ROOT/target/release/tracedb-ingest"
 TARGET="${1:-all}"
 
 if [[ ! -x "$BIN" ]]; then

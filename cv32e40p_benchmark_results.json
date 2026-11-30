@@ -34,7 +34,7 @@
           },
           "q3_first_new_x_hit": {
             "full_path": "cv32e40p_bench_tb.gen_core[2].data_rdata",
-            "rtl_file": "tracedb-stage1/fixtures/cv32e40p_bench_tb.v",
+            "rtl_file": "fixtures/cv32e40p_bench_tb.v",
             "rtl_line": 59,
             "t": "170565000",
             "val_u64": "3735945215",
@@ -94,7 +94,7 @@
           },
           "q3_first_new_x_hit": {
             "full_path": "cv32e40p_bench_tb.gen_core[2].data_rdata",
-            "rtl_file": "tracedb-stage1/fixtures/cv32e40p_bench_tb.v",
+            "rtl_file": "fixtures/cv32e40p_bench_tb.v",
             "rtl_line": 59,
             "t": "170565000",
             "val_u64": "3735945215",
@@ -129,7 +129,7 @@
         }
       },
       "wellen_fst": {
-        "waveform": "/Users/benny/experiments/eda/tracedb-stage1/traces/cv32e40p_20k.fst",
+        "waveform": "traces/cv32e40p_20k.fst",
         "open_and_load_all_ms": 1650.764833,
         "q1_asof_single_ms": 0.0005499999999999999,
         "q2_asof_module_ms": 0.0057834,
@@ -173,7 +173,7 @@
           },
           "q3_first_new_x_hit": {
             "full_path": "cv32e40p_bench_tb.gen_core[2].data_rdata",
-            "rtl_file": "tracedb-stage1/fixtures/cv32e40p_bench_tb.v",
+            "rtl_file": "fixtures/cv32e40p_bench_tb.v",
             "rtl_line": 59,
             "t": "850275000",
             "val_u64": "3735945215",
@@ -233,7 +233,7 @@
           },
           "q3_first_new_x_hit": {
             "full_path": "cv32e40p_bench_tb.gen_core[2].data_rdata",
-            "rtl_file": "tracedb-stage1/fixtures/cv32e40p_bench_tb.v",
+            "rtl_file": "fixtures/cv32e40p_bench_tb.v",
             "rtl_line": 59,
             "t": "850275000",
             "val_u64": "3735945215",
@@ -316,7 +316,7 @@
         }
       },
       "wellen_fst": {
-        "waveform": "/Users/benny/experiments/eda/tracedb-stage1/traces/cv32e40p_100k.fst",
+        "waveform": "traces/cv32e40p_100k.fst",
         "open_and_load_all_ms": 7784.1845,
         "q1_asof_single_ms": 0.00072915,
         "q2_asof_module_ms": 0.010150000000000001,

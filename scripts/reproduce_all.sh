@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# End-to-end one-command reproduction script for tracedb-stage1.
+# End-to-end one-command reproduction script for TraceDB.
 # Installs dependencies, fetches RTL fixtures, generates traces & slang ASTs,
 # runs 1,000-probe bit-exactness verification, and executes all benchmark suites.
 #
@@ -37,7 +37,7 @@ if [[ "$QUICK" -eq 1 ]]; then
 fi
 
 echo "================================================================="
-echo "  tracedb-stage1 Reproducible Benchmark Pipeline"
+echo "  TraceDB Reproducible Benchmark Pipeline"
 echo "  Target: $TARGET | skip_setup=$SKIP_SETUP | quick=$QUICK"
 echo "================================================================="
 

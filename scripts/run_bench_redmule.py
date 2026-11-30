@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-BIN = ROOT / "target/release/tracedb-stage1"
+BIN = ROOT / "target/release/tracedb-ingest"
 AST = ROOT / "out/redmule_build/redmule_ast.json"
 DUCK_HOME = os.environ.get("DUCKDB_HOME") or (
     str(ROOT) if (ROOT / ".duckdb").exists() else os.path.expanduser("~")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage 1 benchmark harness (Vortex Compact/Default vs Raw FST/VCD) on PicoRV32."""
+"""TraceDB benchmark harness (Vortex Compact/Default vs Raw FST/VCD) on PicoRV32."""
 import json
 import os
 import statistics
@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-BIN = ROOT / "target/release/tracedb-stage1"
+BIN = ROOT / "target/release/tracedb-ingest"
 AST = ROOT / "fixtures/picorv32_ast.json"
 DUCK_HOME = os.environ.get("DUCKDB_HOME") or (
     str(ROOT) if (ROOT / ".duckdb").exists() else os.path.expanduser("~")

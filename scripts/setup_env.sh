@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install required tools (DuckDB 2.0+, Icarus Verilog, slang, Verilator, Bender, lz4),
-# install the DuckDB `vortex` extension, and build the Rust `tracedb-stage1` release binary.
+# install the DuckDB `vortex` extension, and build the Rust `tracedb` workspace release binaries.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -66,14 +66,14 @@ echo "  rustc:     $(rustc --version)"
 echo "==> [setup_env] Installing & verifying DuckDB 'vortex' extension"
 duckdb -c "INSTALL vortex; LOAD vortex; SELECT 'vortex_extension_ok' AS status;"
 
-echo "==> [setup_env] Running Rust unit tests & building release binary"
+echo "==> [setup_env] Running Rust unit tests & building workspace release binaries"
 cd "$ROOT"
-cargo test
-cargo build --release
+cargo test --workspace
+cargo build --release --workspace
 
-echo "==> [setup_env] Running Phase 0 Hello Vortex <-> DuckDB round-trip smoke test"
+echo "==> [setup_env] Running Hello Vortex <-> DuckDB round-trip smoke test"
 mkdir -p "$ROOT/out"
 "$ROOT/target/release/hello_vortex" "$ROOT/out/hello.vortex"
 duckdb -c "LOAD vortex; SELECT count(*) AS hello_rows FROM read_vortex('$ROOT/out/hello.vortex');"
 
-echo "==> [setup_env] Done! Binary ready at: $ROOT/target/release/tracedb-stage1"
+echo "==> [setup_env] Done! Binaries ready at: $ROOT/target/release/tracedb-ingest and $ROOT/target/release/tracedb-mcp"
