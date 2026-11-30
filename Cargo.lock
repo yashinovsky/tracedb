@@ -2508,7 +2508,19 @@ dependencies = [
 ]
 
 [[package]]
-name = "tracedb-stage1"
+name = "tracedb-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "arrow",
+ "serde",
+ "serde_json",
+ "tokio",
+ "vortex",
+]
+
+[[package]]
+name = "tracedb-ingest"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -2518,8 +2530,28 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "tracedb-core",
+ "tracedb-slang",
  "vortex",
  "wellen",
+]
+
+[[package]]
+name = "tracedb-mcp"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "serde_json",
+]
+
+[[package]]
+name = "tracedb-slang"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

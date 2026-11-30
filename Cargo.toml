@@ -1,15 +1,25 @@
-[package]
-name = "tracedb-stage1"
+[workspace]
+resolver = "3"
+members = [
+    "crates/tracedb-core",
+    "crates/tracedb-slang",
+    "crates/tracedb-ingest",
+    "crates/tracedb-mcp",
+]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/yashinovsky/tracedb-stage1"
 
-[dependencies]
+[workspace.dependencies]
 anyhow = "1"
+arrow = "60"
 clap = { version = "4", features = ["derive"] }
+rand = "0.9"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs"] }
 vortex = { version = "0.95.0", features = ["files", "tokio", "zstd"] }
 wellen = "0.25.7"
-rand = "0.9"
-arrow = "60"

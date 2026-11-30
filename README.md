@@ -1,16 +1,49 @@
-# tracedb-stage1
+# TraceDB (`tracedb-stage1`)
 
-Serverless, **SQL-queryable 4-state columnar waveform store** (`Vortex 0.95 Compact` + `DuckDB 2.0 LTS`) aligned with `slang 12.2` RTL metadata — benchmarked head-to-head against raw **`FST`** (`wellen`) across **4 open-source silicon targets** spanning `329` to `46,738` signals (including a `10,474`-signal authentic 4-state 8-core `CV32E40P` cluster).
+> **Apache-2.0** open columnar 4-state RTL waveform specification & Rust workspace (`LF Vortex 0.95 Compact` + `DuckDB 2.0 LTS` + `slang 12.2` + `MCP`).
 
-## Architecture (`v2.1_ieee1800_hive`)
+Serverless, **SQL- and agent-queryable 4-state columnar waveform store** aligned with `slang 12.2` RTL metadata — benchmarked head-to-head against raw **`FST`** (`wellen`) across **4 open-source silicon targets** spanning `329` to `46,738` signals (including a `10,474`-signal authentic 4-state 8-core `CV32E40P` cluster).
 
-- **RTL Metadata (`src/slang_catalog.rs`):** `slang 12.2 --ast-json-source-info --ast-json-detailed-types` resolves deduplicated `InstanceBody` references, `GenerateBlockArray` scopes, and nested packed structs, skipping compile-time `VarType::Parameter` constants and assigning per-scope `module_id`s (`0` signals in fallback `module_id = 0`) → `signals.vortex` (`module_id`, `signal_id`, `bit_width`, `rtl_file`, `rtl_line`).
-- **True IEEE 1800 4-State ABI (`src/bitvec4.rs`):** Matches `vpi_user.h` (`s_vpi_vecval`) / SV DPI (`svLogicVecVal`) directly (`00=0`, `10=1`, `11=X`, `01=Z`) for zero-copy Stage 2 live simulator capture, with native `UInt64` columns for `<= 64b`, masked little-endian binary (`val_bin`/`xz_bin`) for `> 64b` (verified up to `2,048` bits), and a `has_x_wide` flag.
-- **Hive-Partitioned Flat Epoch Layout (`src/epoch_scatter.rs`, `src/vortex_io.rs`):**
+- **Specification:** [docs/SPEC-v0.1.md](docs/SPEC-v0.1.md) (normative RFC-2119 format & table spec for `v2.1_ieee1800_hive` + multi-run `Apache Iceberg` lakehouse extension)
+- **License:** [LICENSE](LICENSE) (`Apache-2.0`)
+- **Contributing:** [CONTRIBUTING.md](CONTRIBUTING.md)
+
+---
+
+## Open-Source Workspace Crates
+
+| Crate | Dependencies | Purpose |
+|---|---|---|
+| [`crates/tracedb-core`](crates/tracedb-core) | `vortex`, `arrow`, `tokio` *(zero `wellen`)* | Pure IEEE 1800 `(aval, bval)` 4-state ABI (`BitVec4`, `from_vpi_words`), normative Arrow schemas (`signals`, `chunk_index`, `t0_snapshots`, `events`, `runs`, `coi_edges`), Vortex Compact writers, `compute_tick_step`, and Spec v0.1 golden conformance verifier |
+| [`crates/tracedb-slang`](crates/tracedb-slang) | `serde_json`, `anyhow` *(zero `wellen`/`vortex`)* | Standalone `slang 12.2 --ast-json-source-info --ast-json-detailed-types` parser resolving deduplicated `InstanceBody` references, `GenerateBlockArray` scopes, packed widths, and `rtl_file:rtl_line` lookups |
+| [`crates/tracedb-ingest`](crates/tracedb-ingest) | `tracedb-core`, `tracedb-slang`, `wellen`, `clap` | Offline `FST`/`VCD` → Vortex ingestor, `wellen` oracle/prober, golden conformance CLI (`tracedb-ingest`, plus backward-compatible `tracedb-stage1` & `hello_vortex` binaries) |
+| [`crates/tracedb-mcp`](crates/tracedb-mcp) | `serde_json`, `clap`, `anyhow` | Zero-daemon stdio JSON-RPC 2.0 **Model Context Protocol (MCP)** server backed by `DuckDB` + `Vortex` exposing `find_signals`, `first_new_x`, `asof_slice`, `handshake_stalls`, and read-only `query_sql` |
+
+### Quickstart (Build, Test, Conformance & MCP)
+
+```bash
+# Build & test all 4 workspace crates
+cargo test --workspace
+cargo build --release --workspace
+
+# Generate and verify the Spec v0.1 golden conformance trace store
+./target/release/tracedb-ingest conformance --out-dir out/conformance
+
+# Launch the stdio MCP server against any TraceDB store (for Claude, Antigravity, Cursor, Codex)
+./target/release/tracedb-mcp --store out/conformance
+```
+
+---
+
+## Architecture (`v2.1_ieee1800_hive`, Spec `v0.1.0`)
+
+- **RTL Metadata (`tracedb-slang` + `tracedb-ingest`):** `slang 12.2 --ast-json-source-info --ast-json-detailed-types` resolves deduplicated `InstanceBody` references, `GenerateBlockArray` scopes, and nested packed structs, skipping compile-time `VarType::Parameter` constants and assigning per-scope `module_id`s (`0` signals in fallback `module_id = 0`) → `signals.vortex` (`module_id`, `signal_id`, `bit_width`, `rtl_file`, `rtl_line`).
+- **True IEEE 1800 4-State ABI (`tracedb-core::bitvec4`):** Matches `vpi_user.h` (`s_vpi_vecval`) / SV DPI (`svLogicVecVal`) directly (`00=0`, `10=1`, `11=X`, `01=Z`) for zero-copy Stage 2 live simulator capture, with native `UInt64` columns for `<= 64b`, masked little-endian binary (`val_bin`/`xz_bin`) for `> 64b` (verified up to `2,048` bits), and a `has_x_wide` flag.
+- **Hive-Partitioned Flat Epoch Layout (`tracedb-core::writer`):**
   - `t0_snapshots/e=<id>/0.vortex`: exact post-edge carry-forward state at `t_start` (`dt = 0`, `0.04%–0.44%` of disk).
   - `events/e=<id>/0.vortex`: strictly `dt > 0` (`dt: UInt32 = (t - t_start) / tick_step` via per-epoch `gcd`), sorted by `(module_id, signal_id, dt)` and compressed with **Vortex Compact** (`Pco` + `Zstd` + `8,192`-row `ZonedLayout`).
   - `chunk_index.vortex`: per-`(module_id, epoch_id)` pruning metadata (`t_start`, `t_end`, `tick_step`, `has_x`, `has_z`, `first_x_time`, `last_x_time`, `has_new_x`, `first_new_x_time`, `last_new_x_time`).
-- **Query Engine (`queries/`):** Embedded `DuckDB 2.0 LTS` (`LOAD vortex;`) — zero server daemon, zero commercial waveform licenses, `1–19 ms` cold/warm SQL including reset-straddling `Q3` (`has_new_x` skips persistent unreset datapath `X`s) and exact half-open `[dt, next_dt)` handshake stall spans (`Q4`).
+- **Query Engine (`queries/` + `tracedb-mcp`):** Embedded `DuckDB 2.0 LTS` (`LOAD vortex;`) — zero server daemon, zero commercial waveform licenses, `1–19 ms` cold/warm SQL including reset-straddling `Q3` (`has_new_x` skips persistent unreset datapath `X`s) and exact half-open `[dt, next_dt)` handshake stall spans (`Q4`).
 
 ---
 
@@ -56,7 +89,7 @@ Anyone cloning this repository on macOS (Homebrew) or Linux can reproduce all 4 
 git clone https://github.com/yashinovsky/tracedb-stage1.git
 cd tracedb-stage1
 
-# Full reproduction: installs tools & DuckDB vortex extension, builds Rust CLI,
+# Full reproduction: installs tools & DuckDB vortex extension, builds workspace binaries,
 # clones RTL fixtures, generates traces & slang ASTs, verifies 4,000 probes,
 # and runs all benchmark suites.
 ./scripts/reproduce_all.sh
@@ -72,7 +105,7 @@ cd tracedb-stage1
 
 | Script | Purpose |
 |---|---|
-| `scripts/setup_env.sh` | Installs `duckdb` (2.0+), `icarus-verilog`, `sv2v`, `svlang` (`slang`), `verilator`, `bender`, `lz4`, DuckDB `vortex` extension, builds `target/release/tracedb-stage1`, and runs the Phase 0 Hello Vortex smoke test |
+| `scripts/setup_env.sh` | Installs `duckdb` (2.0+), `icarus-verilog`, `sv2v`, `svlang` (`slang`), `verilator`, `bender`, `lz4`, DuckDB `vortex` extension, builds workspace release binaries, and runs the Phase 0 Hello Vortex smoke test |
 | `scripts/fetch_fixtures.sh [all\|picorv32\|cv32e40p\|veer\|redmule]` | Clones `YosysHQ/picorv32`, `openhwgroup/cv32e40p`, `chipsalliance/Cores-VeeR-EH1`, and `pulp-platform/redmule` (+ `bender checkout`) |
 | `scripts/gen_traces_picorv32.sh [--quick]` | Elaborates `PicoRV32` with `slang` and runs 4-state `iverilog` (`100k` / `1M` / `10M` cycles) |
 | `scripts/gen_traces_cv32e40p.sh [--quick]` | Converts `CV32E40P` via `sv2v`, elaborates original `.sv` with `slang`, and runs 8-core 4-state `iverilog` (`20k` / `100k` cycles) |

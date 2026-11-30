@@ -1,16 +1,17 @@
-mod baselines;
-mod bitvec4;
-mod epoch_scatter;
-mod slang_catalog;
-mod vortex_io;
+pub mod catalog;
+pub mod ingest;
+pub mod oracle;
+pub mod wellen_conv;
 
 use std::path::PathBuf;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand, ValueEnum};
+use tracedb_core::conformance::generate_and_verify_conformance;
+use tracedb_core::writer::VortexCompression;
 
-use crate::baselines::wellen_oracle::{bench_wellen, generate_probes};
-use crate::epoch_scatter::{VortexCompression, run_ingest};
+use crate::ingest::run_ingest;
+use crate::oracle::{bench_wellen, generate_probes};
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum CliCompression {
@@ -19,7 +20,10 @@ enum CliCompression {
 }
 
 #[derive(Parser)]
-#[command(name = "tracedb-ingest", about = "Stage 1 columnar waveform store (Vortex + DuckDB 2.0)")]
+#[command(
+    name = "tracedb-ingest",
+    about = "TraceDB columnar waveform ingestor, wellen oracle, and conformance CLI"
+)]
 struct Cli {
     #[command(subcommand)]
     cmd: Command,
@@ -76,10 +80,14 @@ enum Command {
         #[arg(long, default_value = "mem_ready")]
         q4_ready: String,
     },
+    /// Generate and verify the TraceDB format conformance dataset
+    Conformance {
+        #[arg(long)]
+        out_dir: PathBuf,
+    },
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
+pub async fn cli_main() -> Result<()> {
     let cli = Cli::parse();
     match cli.cmd {
         Command::Ingest {
@@ -104,7 +112,8 @@ async fn main() -> Result<()> {
             seed,
             out_json,
         } => {
-            let n = generate_probes(&waveform, &slang_json, epoch_size, num_probes, seed, &out_json)?;
+            let n =
+                generate_probes(&waveform, &slang_json, epoch_size, num_probes, seed, &out_json)?;
             println!("Wrote {n} probes to {}", out_json.display());
         }
         Command::BenchWellen {
@@ -130,6 +139,10 @@ async fn main() -> Result<()> {
                 &q4_ready,
             )?;
             println!("{}", serde_json::to_string_pretty(&res)?);
+        }
+        Command::Conformance { out_dir } => {
+            let report = generate_and_verify_conformance(&out_dir).await?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
         }
     }
     Ok(())

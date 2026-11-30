@@ -1,0 +1,20 @@
+[package]
+name = "tracedb-ingest"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "FST/VCD waveform ingestor, wellen oracle, and CLI for TraceDB"
+
+[dependencies]
+tracedb-core = { path = "../tracedb-core" }
+tracedb-slang = { path = "../tracedb-slang" }
+anyhow.workspace = true
+arrow.workspace = true
+clap.workspace = true
+rand.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+vortex.workspace = true
+wellen.workspace = true

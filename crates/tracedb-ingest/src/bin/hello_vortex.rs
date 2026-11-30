@@ -13,7 +13,7 @@ use vortex::session::VortexSession;
 async fn main() -> Result<()> {
     let out_path = std::env::args()
         .nth(1)
-        .unwrap_or_else(|| "/Users/benny/experiments/eda/tracedb-stage1/out/hello.vortex".into());
+        .unwrap_or_else(|| "out/hello.vortex".into());
 
     let schema = Arc::new(Schema::new(vec![
         Field::new("module_id", DataType::UInt16, false),

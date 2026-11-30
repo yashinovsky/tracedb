@@ -3,120 +3,20 @@ use std::path::Path;
 use std::time::Instant;
 
 use anyhow::{Context, Result};
-use serde::Serialize;
+use tracedb_core::bitvec4::BitVec4;
+use tracedb_core::writer::{
+    ChunkIndexRow, EventColumns, Manifest, ModEpochStats, VortexCompression,
+    build_vortex_strategy, chunk_index_to_batch, compute_tick_step, signals_to_batch,
+    write_vortex_batch,
+};
+use tracedb_core::{SCHEMA_VERSION, SPEC_VERSION, VORTEX_CRATE_VERSION};
+use tracedb_slang::parse_slang_ast_json;
 use vortex::VortexSessionDefault;
 use vortex::session::VortexSession;
 use wellen::{SignalValueRef, simple};
 
-use crate::bitvec4::BitVec4;
-use crate::slang_catalog::{SignalCatalog, build_signal_catalog, parse_slang_ast_json};
-use crate::vortex_io::{
-    ChunkIndexRow, EventColumns, build_vortex_strategy, catalog_to_batch, chunk_index_to_batch,
-    write_vortex_batch,
-};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VortexCompression {
-    Default,
-    Compact,
-}
-
-impl VortexCompression {
-    pub fn is_compact(self) -> bool {
-        matches!(self, Self::Compact)
-    }
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Default => "default",
-            Self::Compact => "compact",
-        }
-    }
-}
-
-#[derive(Debug, Serialize)]
-pub struct Manifest {
-    pub format: String,
-    pub compression: String,
-    pub schema_version: String,
-    pub vortex_crate_version: String,
-    pub source_waveform: String,
-    pub slang_json: String,
-    pub epoch_size: u64,
-    pub total_time: u64,
-    pub num_epochs: u32,
-    pub total_events: u64,
-    pub matched_signals: usize,
-    pub unmatched_signals: usize,
-    pub total_waveform_signals: usize,
-    pub match_ratio: f64,
-    pub ingest_wall_ms: u128,
-}
-
-fn gcd_u64(mut a: u64, mut b: u64) -> u64 {
-    while b != 0 {
-        let r = a % b;
-        a = b;
-        b = r;
-    }
-    a
-}
-
-pub fn compute_tick_step(t_start: u64, timestamps: &[u64]) -> u64 {
-    let mut g = 0u64;
-    for &t in timestamps {
-        let d = t.saturating_sub(t_start);
-        if d > 0 {
-            g = if g == 0 { d } else { gcd_u64(g, d) };
-            if g == 1 {
-                return 1;
-            }
-        }
-    }
-    if g == 0 { 1 } else { g }
-}
-
-#[derive(Default)]
-struct ModEpochStats {
-    event_count: u64,
-    has_x: bool,
-    has_z: bool,
-    first_x_time: Option<u64>,
-    last_x_time: Option<u64>,
-    has_new_x: bool,
-    first_new_x_time: Option<u64>,
-    last_new_x_time: Option<u64>,
-}
-
-impl ModEpochStats {
-    #[inline]
-    fn record_x_z(&mut self, t: u64, has_x: bool, has_z: bool, is_new_x: bool) {
-        if has_x {
-            self.has_x = true;
-            self.first_x_time = Some(match self.first_x_time {
-                Some(prev) => prev.min(t),
-                None => t,
-            });
-            self.last_x_time = Some(match self.last_x_time {
-                Some(prev) => prev.max(t),
-                None => t,
-            });
-            if is_new_x {
-                self.has_new_x = true;
-                self.first_new_x_time = Some(match self.first_new_x_time {
-                    Some(prev) => prev.min(t),
-                    None => t,
-                });
-                self.last_new_x_time = Some(match self.last_new_x_time {
-                    Some(prev) => prev.max(t),
-                    None => t,
-                });
-            }
-        }
-        if has_z {
-            self.has_z = true;
-        }
-    }
-}
+use crate::catalog::{SignalCatalog, build_signal_catalog};
+use crate::wellen_conv::bitvec4_from_wellen;
 
 pub async fn run_ingest(
     waveform_path: &Path,
@@ -144,7 +44,8 @@ pub async fn run_ingest(
     let vtx_strategy = build_vortex_strategy(&session, compression.is_compact());
 
     // Write signals catalog
-    let sig_batch = catalog_to_batch(&catalog)?;
+    let sig_records = catalog.signal_records();
+    let sig_batch = signals_to_batch(&sig_records)?;
     let sig_path = out_dir.join("signals.vortex");
     write_vortex_batch(&session, vtx_strategy.clone(), sig_batch, &sig_path).await?;
 
@@ -168,7 +69,7 @@ pub async fn run_ingest(
             for (t_idx, val_ref) in wsig.iter_changes() {
                 let t = time_table[t_idx as usize];
                 let bv = match val_ref {
-                    SignalValueRef::BitVec(bvr) => BitVec4::from_wellen(bvr, sig.bit_width),
+                    SignalValueRef::BitVec(bvr) => bitvec4_from_wellen(bvr, sig.bit_width),
                     _ => continue,
                 };
                 // Collapse delta-cycle duplicates at the exact same timestamp (keep last).
@@ -194,8 +95,10 @@ pub async fn run_ingest(
         let win_end = (win_start + batch_window).min(num_epochs);
         let win_len = (win_end - win_start) as usize;
 
-        let mut t0_cols: Vec<EventColumns> = (0..win_len).map(|_| EventColumns::default()).collect();
-        let mut ev_cols: Vec<EventColumns> = (0..win_len).map(|_| EventColumns::default()).collect();
+        let mut t0_cols: Vec<EventColumns> =
+            (0..win_len).map(|_| EventColumns::default()).collect();
+        let mut ev_cols: Vec<EventColumns> =
+            (0..win_len).map(|_| EventColumns::default()).collect();
         let mut stats: Vec<BTreeMap<u16, ModEpochStats>> =
             (0..win_len).map(|_| BTreeMap::new()).collect();
 
@@ -261,7 +164,7 @@ pub async fn run_ingest(
         }
 
         // Flush this window's Epoch Files in Hive-partitioned directories (`e=<id>/0.vortex`)
-        for (local_e, (t0_c, ev_c)) in t0_cols.into_iter().zip(ev_cols.into_iter()).enumerate() {
+        for (local_e, (t0_c, ev_c)) in t0_cols.into_iter().zip(ev_cols).enumerate() {
             let epoch_id = win_start + local_e as u32;
             let t_start = epoch_id as u64 * epoch_size;
             let t_end = t_start + epoch_size;
@@ -310,8 +213,9 @@ pub async fn run_ingest(
     let manifest = Manifest {
         format: "vortex".to_string(),
         compression: compression.as_str().to_string(),
-        schema_version: "v2.1_ieee1800_hive".to_string(),
-        vortex_crate_version: "0.95.0".to_string(),
+        schema_version: SCHEMA_VERSION.to_string(),
+        spec_version: SPEC_VERSION.to_string(),
+        vortex_crate_version: VORTEX_CRATE_VERSION.to_string(),
         source_waveform: waveform_path.display().to_string(),
         slang_json: slang_json_path.display().to_string(),
         epoch_size,
@@ -328,25 +232,4 @@ pub async fn run_ingest(
     tokio::fs::write(out_dir.join("manifest.json"), manifest_json).await?;
 
     Ok(manifest)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::compute_tick_step;
-
-    #[test]
-    fn test_compute_tick_step_cases() {
-        // Synchronous 5,000 ps half-cycle clock
-        assert_eq!(
-            compute_tick_step(50_000_000_000, &[50_000_000_000, 50_000_005_000, 50_000_015_000]),
-            5_000
-        );
-        // Multi-clock 5,000 ps & 3,000 ps -> GCD = 1,000 ps
-        assert_eq!(compute_tick_step(10_000, &[13_000, 15_000, 20_000]), 1_000);
-        // Gate-level SDF 1 ps jitter -> gracefully falls back to 1
-        assert_eq!(compute_tick_step(10_000, &[15_000, 15_001, 20_000]), 1);
-        // Empty or all at t_start -> 1
-        assert_eq!(compute_tick_step(10_000, &[]), 1);
-        assert_eq!(compute_tick_step(10_000, &[10_000, 10_000]), 1);
-    }
 }

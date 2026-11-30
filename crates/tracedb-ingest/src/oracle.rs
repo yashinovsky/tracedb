@@ -5,10 +5,12 @@ use anyhow::{Context, Result, bail};
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use serde::Serialize;
+use tracedb_core::bitvec4::BitVec4;
+use tracedb_slang::parse_slang_ast_json;
 use wellen::{SignalValueRef, TimeTableIdx, simple};
 
-use crate::bitvec4::BitVec4;
-use crate::slang_catalog::{build_signal_catalog, parse_slang_ast_json};
+use crate::catalog::build_signal_catalog;
+use crate::wellen_conv::bitvec4_from_wellen;
 
 #[derive(Debug, Serialize)]
 pub struct ProbeGroundTruth {
@@ -58,7 +60,7 @@ pub fn eval_wellen_asof(
     // Take the last delta-cycle element at that offset (matching our delta-cycle deduplication).
     let last_el = offset.elements.saturating_sub(1);
     match wsig.get_value_at(&offset, last_el) {
-        SignalValueRef::BitVec(bvr) => BitVec4::from_wellen(bvr, bit_width),
+        SignalValueRef::BitVec(bvr) => bitvec4_from_wellen(bvr, bit_width),
         _ => BitVec4::all_x(bit_width),
     }
 }
@@ -207,7 +209,12 @@ pub fn bench_wellen(
     let t_q2 = Instant::now();
     for _ in 0..5 {
         for s in &mod_sigs {
-            let _ = std::hint::black_box(eval_wellen_asof(&wave, s.wellen_ref, s.bit_width, target_t));
+            let _ = std::hint::black_box(eval_wellen_asof(
+                &wave,
+                s.wellen_ref,
+                s.bit_width,
+                target_t,
+            ));
         }
     }
     let q2_asof_module_ms = (t_q2.elapsed().as_secs_f64() * 1000.0) / 5.0;
@@ -229,7 +236,7 @@ pub fn bench_wellen(
                     break;
                 }
                 if let SignalValueRef::BitVec(bvr) = val_ref {
-                    let bv = BitVec4::from_wellen(bvr, s.bit_width);
+                    let bv = bitvec4_from_wellen(bvr, s.bit_width);
                     if bv.has_x {
                         first_x = Some((t, s.full_path.clone()));
                         break;
@@ -268,7 +275,7 @@ pub fn bench_wellen(
                 continue;
             }
             if let SignalValueRef::BitVec(bvr) = val_ref {
-                grid.entry(t).or_default().0 = Some(BitVec4::from_wellen(bvr, sv.bit_width));
+                grid.entry(t).or_default().0 = Some(bitvec4_from_wellen(bvr, sv.bit_width));
             }
         }
         for (t_idx, val_ref) in wr.iter_changes() {
@@ -277,7 +284,7 @@ pub fn bench_wellen(
                 continue;
             }
             if let SignalValueRef::BitVec(bvr) = val_ref {
-                grid.entry(t).or_default().1 = Some(BitVec4::from_wellen(bvr, sr.bit_width));
+                grid.entry(t).or_default().1 = Some(bitvec4_from_wellen(bvr, sr.bit_width));
             }
         }
 

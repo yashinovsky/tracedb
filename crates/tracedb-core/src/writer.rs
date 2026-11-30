@@ -1,21 +1,35 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use arrow::array::{
     BinaryArray, BooleanArray, StringArray, UInt16Array, UInt32Array, UInt64Array,
 };
-use arrow::datatypes::{DataType, Field, Schema};
 use arrow::record_batch::RecordBatch;
+use serde::{Deserialize, Serialize};
 use vortex::arrow::ArrowSessionExt;
 use vortex::compressor::BtrBlocksCompressorBuilder;
 use vortex::file::{WriteOptionsSessionExt, WriteStrategyBuilder};
 use vortex::layout::LayoutStrategy;
 use vortex::session::VortexSession;
 
-use crate::slang_catalog::SignalCatalog;
+use crate::SPEC_VERSION;
+use crate::schema::{chunk_index_schema, events_schema, signals_schema, t0_snapshot_schema};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignalRecord {
+    pub signal_id: u32,
+    pub module_id: u16,
+    pub module_path: String,
+    pub signal_name: String,
+    pub full_path: String,
+    pub bit_width: u16,
+    pub is_wide: bool,
+    pub rtl_file: Option<String>,
+    pub rtl_line: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChunkIndexRow {
     pub module_id: u16,
     pub epoch_id: u32,
@@ -34,68 +48,118 @@ pub struct ChunkIndexRow {
     pub events_path: String,
 }
 
-pub fn signals_schema() -> Arc<Schema> {
-    Arc::new(Schema::new(vec![
-        Field::new("signal_id", DataType::UInt32, false),
-        Field::new("module_id", DataType::UInt16, false),
-        Field::new("module_path", DataType::Utf8, false),
-        Field::new("signal_name", DataType::Utf8, false),
-        Field::new("full_path", DataType::Utf8, false),
-        Field::new("bit_width", DataType::UInt16, false),
-        Field::new("is_wide", DataType::Boolean, false),
-        Field::new("rtl_file", DataType::Utf8, true),
-        Field::new("rtl_line", DataType::UInt32, true),
-    ]))
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum VortexCompression {
+    Default,
+    Compact,
 }
 
-pub fn chunk_index_schema() -> Arc<Schema> {
-    Arc::new(Schema::new(vec![
-        Field::new("module_id", DataType::UInt16, false),
-        Field::new("epoch_id", DataType::UInt32, false),
-        Field::new("t_start", DataType::UInt64, false),
-        Field::new("t_end", DataType::UInt64, false),
-        Field::new("tick_step", DataType::UInt64, false),
-        Field::new("event_count", DataType::UInt64, false),
-        Field::new("has_x", DataType::Boolean, false),
-        Field::new("has_z", DataType::Boolean, false),
-        Field::new("first_x_time", DataType::UInt64, true),
-        Field::new("last_x_time", DataType::UInt64, true),
-        Field::new("has_new_x", DataType::Boolean, false),
-        Field::new("first_new_x_time", DataType::UInt64, true),
-        Field::new("last_new_x_time", DataType::UInt64, true),
-        Field::new("t0_path", DataType::Utf8, false),
-        Field::new("events_path", DataType::Utf8, false),
-    ]))
+impl VortexCompression {
+    pub fn is_compact(self) -> bool {
+        matches!(self, Self::Compact)
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::Compact => "compact",
+        }
+    }
 }
 
-pub fn t0_snapshot_schema() -> Arc<Schema> {
-    Arc::new(Schema::new(vec![
-        Field::new("module_id", DataType::UInt16, false),
-        Field::new("signal_id", DataType::UInt32, false),
-        Field::new("t_snapshot", DataType::UInt64, false),
-        Field::new("val_u64", DataType::UInt64, false),
-        Field::new("xz_u64", DataType::UInt64, false),
-        Field::new("val_bin", DataType::Binary, true),
-        Field::new("xz_bin", DataType::Binary, true),
-        Field::new("has_x_wide", DataType::Boolean, false),
-    ]))
+fn default_spec_version() -> String {
+    SPEC_VERSION.to_string()
 }
 
-pub fn events_schema() -> Arc<Schema> {
-    Arc::new(Schema::new(vec![
-        Field::new("module_id", DataType::UInt16, false),
-        Field::new("signal_id", DataType::UInt32, false),
-        Field::new("dt", DataType::UInt32, false),
-        Field::new("val_u64", DataType::UInt64, false),
-        Field::new("xz_u64", DataType::UInt64, false),
-        Field::new("val_bin", DataType::Binary, true),
-        Field::new("xz_bin", DataType::Binary, true),
-        Field::new("has_x_wide", DataType::Boolean, false),
-    ]))
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Manifest {
+    #[serde(default = "default_spec_version")]
+    pub spec_version: String,
+    pub format: String,
+    pub compression: String,
+    pub schema_version: String,
+    pub vortex_crate_version: String,
+    pub source_waveform: String,
+    pub slang_json: String,
+    pub epoch_size: u64,
+    pub total_time: u64,
+    pub num_epochs: u32,
+    pub total_events: u64,
+    pub matched_signals: usize,
+    pub unmatched_signals: usize,
+    pub total_waveform_signals: usize,
+    pub match_ratio: f64,
+    pub ingest_wall_ms: u128,
 }
 
-pub fn catalog_to_batch(catalog: &SignalCatalog) -> Result<RecordBatch> {
-    let n = catalog.signals.len();
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct ModEpochStats {
+    pub event_count: u64,
+    pub has_x: bool,
+    pub has_z: bool,
+    pub first_x_time: Option<u64>,
+    pub last_x_time: Option<u64>,
+    pub has_new_x: bool,
+    pub first_new_x_time: Option<u64>,
+    pub last_new_x_time: Option<u64>,
+}
+
+impl ModEpochStats {
+    #[inline]
+    pub fn record_x_z(&mut self, t: u64, has_x: bool, has_z: bool, is_new_x: bool) {
+        if has_x {
+            self.has_x = true;
+            self.first_x_time = Some(match self.first_x_time {
+                Some(prev) => prev.min(t),
+                None => t,
+            });
+            self.last_x_time = Some(match self.last_x_time {
+                Some(prev) => prev.max(t),
+                None => t,
+            });
+            if is_new_x {
+                self.has_new_x = true;
+                self.first_new_x_time = Some(match self.first_new_x_time {
+                    Some(prev) => prev.min(t),
+                    None => t,
+                });
+                self.last_new_x_time = Some(match self.last_new_x_time {
+                    Some(prev) => prev.max(t),
+                    None => t,
+                });
+            }
+        }
+        if has_z {
+            self.has_z = true;
+        }
+    }
+}
+
+fn gcd_u64(mut a: u64, mut b: u64) -> u64 {
+    while b != 0 {
+        let r = a % b;
+        a = b;
+        b = r;
+    }
+    a
+}
+
+pub fn compute_tick_step(t_start: u64, timestamps: &[u64]) -> u64 {
+    let mut g = 0u64;
+    for &t in timestamps {
+        let d = t.saturating_sub(t_start);
+        if d > 0 {
+            g = if g == 0 { d } else { gcd_u64(g, d) };
+            if g == 1 {
+                return 1;
+            }
+        }
+    }
+    if g == 0 { 1 } else { g }
+}
+
+pub fn signals_to_batch(signals: &[SignalRecord]) -> Result<RecordBatch> {
+    let n = signals.len();
     let mut signal_id = Vec::with_capacity(n);
     let mut module_id = Vec::with_capacity(n);
     let mut module_path = Vec::with_capacity(n);
@@ -106,7 +170,7 @@ pub fn catalog_to_batch(catalog: &SignalCatalog) -> Result<RecordBatch> {
     let mut rtl_file = Vec::with_capacity(n);
     let mut rtl_line = Vec::with_capacity(n);
 
-    for s in &catalog.signals {
+    for s in signals {
         signal_id.push(s.signal_id);
         module_id.push(s.module_id);
         module_path.push(s.module_path.as_str());
@@ -231,6 +295,10 @@ impl EventColumns {
         self.t.len()
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.t.is_empty()
+    }
+
     pub fn into_t0_batch(self) -> Result<RecordBatch> {
         let val_bin_refs: Vec<Option<&[u8]>> =
             self.val_bin.iter().map(|o| o.as_deref()).collect();
@@ -252,13 +320,20 @@ impl EventColumns {
 
     /// Encode epoch-local timestamps as `dt: UInt32 = (t - t_start) / tick_step` (strictly `dt > 0`).
     pub fn into_events_batch(self, t_start: u64, tick_step: u64) -> Result<RecordBatch> {
+        ensure!(tick_step > 0, "tick_step must be > 0");
         let mut dt_vec = Vec::with_capacity(self.t.len());
         for t in self.t {
             let delta = t
                 .checked_sub(t_start)
                 .context("event timestamp before epoch t_start")?;
-            debug_assert!(delta > 0, "events must have strictly dt > 0 (t_start belongs in t0_snapshots)");
-            debug_assert_eq!(delta % tick_step, 0, "timestamp not divisible by tick_step");
+            ensure!(
+                delta > 0,
+                "events must have strictly dt > 0 (t_start={t_start} belongs in t0_snapshots)"
+            );
+            ensure!(
+                delta % tick_step == 0,
+                "timestamp delta {delta} is not divisible by tick_step {tick_step}"
+            );
             let q = delta / tick_step;
             let dt = u32::try_from(q).with_context(|| {
                 format!(
@@ -320,4 +395,98 @@ pub async fn write_vortex_batch(
         .await
         .with_context(|| format!("writing Vortex file {}", path.display()))?;
     Ok(summary.size())
+}
+
+#[cfg(test)]
+mod tests {
+    use arrow::array::Array;
+
+    use super::*;
+
+    #[test]
+    fn test_compute_tick_step_cases() {
+        // Synchronous 5,000 ps half-cycle clock
+        assert_eq!(
+            compute_tick_step(
+                50_000_000_000,
+                &[50_000_000_000, 50_000_005_000, 50_000_015_000]
+            ),
+            5_000
+        );
+        // Multi-clock 5,000 ps & 3,000 ps -> GCD = 1,000 ps
+        assert_eq!(compute_tick_step(10_000, &[13_000, 15_000, 20_000]), 1_000);
+        // Gate-level SDF 1 ps jitter -> gracefully falls back to 1
+        assert_eq!(compute_tick_step(10_000, &[15_000, 15_001, 20_000]), 1);
+        // Empty or all at t_start -> 1
+        assert_eq!(compute_tick_step(10_000, &[]), 1);
+        assert_eq!(compute_tick_step(10_000, &[10_000, 10_000]), 1);
+    }
+
+    #[test]
+    fn test_mod_epoch_stats_has_x_vs_has_new_x() {
+        let mut st = ModEpochStats::default();
+        // Persistent carry-in X at t=1000 (not new X)
+        st.record_x_z(1_000, true, false, false);
+        assert!(st.has_x);
+        assert!(!st.has_z);
+        assert!(!st.has_new_x);
+        assert_eq!(st.first_x_time, Some(1_000));
+        assert_eq!(st.last_x_time, Some(1_000));
+        assert_eq!(st.first_new_x_time, None);
+        assert_eq!(st.last_new_x_time, None);
+
+        // New X fault injected at t=3000, then another at t=2500 (out-of-order across signals)
+        st.record_x_z(3_000, true, true, true);
+        st.record_x_z(2_500, true, false, true);
+        assert!(st.has_x && st.has_z && st.has_new_x);
+        assert_eq!(st.first_x_time, Some(1_000));
+        assert_eq!(st.last_x_time, Some(3_000));
+        assert_eq!(st.first_new_x_time, Some(2_500));
+        assert_eq!(st.last_new_x_time, Some(3_000));
+    }
+
+    #[test]
+    fn test_event_columns_into_events_batch() {
+        let mut cols = EventColumns::default();
+        assert!(cols.is_empty());
+        cols.push(1, 10, 12_000, 0xAA, 0, None, None, false);
+        cols.push(
+            2,
+            20,
+            15_000,
+            0,
+            0,
+            Some(vec![0xFF; 16]),
+            Some(vec![0xFF; 16]),
+            true,
+        );
+        assert_eq!(cols.len(), 2);
+        assert!(!cols.is_empty());
+
+        let tick_step = compute_tick_step(10_000, &cols.t);
+        assert_eq!(tick_step, 1_000);
+        let batch = cols.into_events_batch(10_000, tick_step).unwrap();
+        assert_eq!(batch.num_rows(), 2);
+
+        let dt_col = batch
+            .column(2)
+            .as_any()
+            .downcast_ref::<UInt32Array>()
+            .unwrap();
+        assert_eq!(dt_col.value(0), 2);
+        assert_eq!(dt_col.value(1), 5);
+
+        let wide_flag = batch
+            .column(7)
+            .as_any()
+            .downcast_ref::<BooleanArray>()
+            .unwrap();
+        assert!(!wide_flag.value(0));
+        assert!(wide_flag.value(1));
+
+        // Reject dt == 0 in events batch
+        let mut bad = EventColumns::default();
+        bad.push(1, 0, 10_000, 0, 0, None, None, false);
+        assert!(bad.into_events_batch(10_000, 1).is_err());
+    }
 }

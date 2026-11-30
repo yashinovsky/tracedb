@@ -1,0 +1,16 @@
+[package]
+name = "tracedb-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Model Context Protocol (MCP) server for agentic RTL debugging over TraceDB + DuckDB"
+
+[[bin]]
+name = "tracedb-mcp"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+serde_json.workspace = true
