@@ -2,9 +2,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, ensure};
-use arrow::array::{
-    BinaryArray, BooleanArray, StringArray, UInt16Array, UInt32Array, UInt64Array,
-};
+use arrow::array::{BinaryArray, BooleanArray, StringArray, UInt16Array, UInt32Array, UInt64Array};
 use arrow::record_batch::RecordBatch;
 use serde::{Deserialize, Serialize};
 use vortex::arrow::ArrowSessionExt;
@@ -300,8 +298,7 @@ impl EventColumns {
     }
 
     pub fn into_t0_batch(self) -> Result<RecordBatch> {
-        let val_bin_refs: Vec<Option<&[u8]>> =
-            self.val_bin.iter().map(|o| o.as_deref()).collect();
+        let val_bin_refs: Vec<Option<&[u8]>> = self.val_bin.iter().map(|o| o.as_deref()).collect();
         let xz_bin_refs: Vec<Option<&[u8]>> = self.xz_bin.iter().map(|o| o.as_deref()).collect();
         Ok(RecordBatch::try_new(
             t0_snapshot_schema(),
@@ -342,8 +339,7 @@ impl EventColumns {
             })?;
             dt_vec.push(dt);
         }
-        let val_bin_refs: Vec<Option<&[u8]>> =
-            self.val_bin.iter().map(|o| o.as_deref()).collect();
+        let val_bin_refs: Vec<Option<&[u8]>> = self.val_bin.iter().map(|o| o.as_deref()).collect();
         let xz_bin_refs: Vec<Option<&[u8]>> = self.xz_bin.iter().map(|o| o.as_deref()).collect();
         Ok(RecordBatch::try_new(
             events_schema(),

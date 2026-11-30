@@ -112,8 +112,14 @@ pub async fn cli_main() -> Result<()> {
             seed,
             out_json,
         } => {
-            let n =
-                generate_probes(&waveform, &slang_json, epoch_size, num_probes, seed, &out_json)?;
+            let n = generate_probes(
+                &waveform,
+                &slang_json,
+                epoch_size,
+                num_probes,
+                seed,
+                &out_json,
+            )?;
             println!("Wrote {n} probes to {}", out_json.display());
         }
         Command::BenchWellen {

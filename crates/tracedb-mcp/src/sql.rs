@@ -488,9 +488,7 @@ mod tests {
             )
             .is_ok()
         );
-        assert!(
-            validate_readonly_sql("/* block /* nested */ comment */ SELECT 42").is_ok()
-        );
+        assert!(validate_readonly_sql("/* block /* nested */ comment */ SELECT 42").is_ok());
     }
 
     #[test]

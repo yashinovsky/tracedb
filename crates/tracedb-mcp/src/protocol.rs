@@ -187,8 +187,8 @@ fn optional_u32(args: &Value, key: &str) -> Result<Option<u32>> {
             let n = v
                 .as_u64()
                 .ok_or_else(|| anyhow!("argument '{key}' must be a non-negative integer"))?;
-            let val = u32::try_from(n)
-                .map_err(|_| anyhow!("argument '{key}' out of u32 range: {n}"))?;
+            let val =
+                u32::try_from(n).map_err(|_| anyhow!("argument '{key}' out of u32 range: {n}"))?;
             Ok(Some(val))
         }
     }
@@ -226,7 +226,8 @@ fn call_tool(runner: &DuckDbRunner, name: &str, args: &Value) -> Result<Value> {
                     .as_bool()
                     .ok_or_else(|| anyhow!("argument 'include_static_x' must be a boolean"))?,
             };
-            let idx_query = sql::build_first_new_x_sql(&runner.store_dir, min_x_t, include_static_x);
+            let idx_query =
+                sql::build_first_new_x_sql(&runner.store_dir, min_x_t, include_static_x);
             let idx_rows = runner.query_json(&idx_query)?;
             let Some(first_chunk) = idx_rows.as_array().and_then(|arr| arr.first()) else {
                 return Ok(json!({
@@ -283,10 +284,9 @@ fn call_tool(runner: &DuckDbRunner, name: &str, args: &Value) -> Result<Value> {
                 None => {
                     let lookup_sql = sql::build_epoch_lookup_sql(&runner.store_dir, target_t);
                     let rows = runner.query_json(&lookup_sql)?;
-                    let row = rows
-                        .as_array()
-                        .and_then(|arr| arr.first())
-                        .ok_or_else(|| anyhow!("no epoch in chunk_index covers target_t={target_t}"))?;
+                    let row = rows.as_array().and_then(|arr| arr.first()).ok_or_else(|| {
+                        anyhow!("no epoch in chunk_index covers target_t={target_t}")
+                    })?;
                     let ep = row
                         .get("epoch_id")
                         .and_then(parse_json_u64)
@@ -398,8 +398,8 @@ pub fn handle_request(runner: &DuckDbRunner, req: &Value) -> Option<Value> {
 
             let result = match call_tool(runner, tool_name, arguments) {
                 Ok(data) => {
-                    let text = serde_json::to_string_pretty(&data)
-                        .unwrap_or_else(|_| data.to_string());
+                    let text =
+                        serde_json::to_string_pretty(&data).unwrap_or_else(|_| data.to_string());
                     json!({
                         "content": [
                             {

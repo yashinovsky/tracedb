@@ -57,6 +57,13 @@ If your change touches 4-state encoding, epoch boundaries, pruning metadata, or 
 
 ---
 
+## Branch Protection & Pull Request Policy
+
+- **`main` is a protected branch:** Direct pushes, force pushes, and branch deletions on `main` are disabled.
+- **Pull Requests only:** All changes must be submitted via a Pull Request targeting `main` from a feature branch or fork.
+- **Required approval:** Every PR requires approval from the repository code owner (`@yashinovsky`, enforced via [`.github/CODEOWNERS`](.github/CODEOWNERS)). Stale approvals are automatically dismissed on new pushes.
+- **Required CI checks:** All GitHub Actions CI checks (`cargo fmt`, `cargo clippy`, and `cargo test --workspace`) must pass before merge.
+
 ## Pull Request Guidelines
 
 1. **Keep PRs focused:** One feature, bug fix, or spec refinement per pull request.

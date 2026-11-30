@@ -218,10 +218,7 @@ fn extract_bit_width(ty: &Value) -> u16 {
     match kind {
         "ScalarType" => 1,
         "PackedArrayType" => {
-            let elem = obj
-                .get("elementType")
-                .map(extract_bit_width)
-                .unwrap_or(1) as u32;
+            let elem = obj.get("elementType").map(extract_bit_width).unwrap_or(1) as u32;
             let range_len = obj
                 .get("range")
                 .and_then(|v| v.as_str())
@@ -229,18 +226,13 @@ fn extract_bit_width(ty: &Value) -> u16 {
                 .unwrap_or(1);
             (elem.saturating_mul(range_len)).min(u16::MAX as u32) as u16
         }
-        "PredefinedIntegerType" => {
-            match obj.get("name").and_then(|v| v.as_str()).unwrap_or("") {
-                "byte" => 8,
-                "shortint" => 16,
-                "longint" | "time" => 64,
-                _ => 32,
-            }
-        }
-        "FixedSizeUnpackedArrayType" => obj
-            .get("elementType")
-            .map(extract_bit_width)
-            .unwrap_or(0),
+        "PredefinedIntegerType" => match obj.get("name").and_then(|v| v.as_str()).unwrap_or("") {
+            "byte" => 8,
+            "shortint" => 16,
+            "longint" | "time" => 64,
+            _ => 32,
+        },
+        "FixedSizeUnpackedArrayType" => obj.get("elementType").map(extract_bit_width).unwrap_or(0),
         "StringType" | "FloatingType" => 0,
         _ => 1,
     }
@@ -424,8 +416,14 @@ mod tests {
 
     #[test]
     fn test_normalize_path() {
-        assert_eq!(normalize_path("TOP.ibex_top.u_core.pc"), "ibex_top.u_core.pc");
-        assert_eq!(normalize_path("TOP.\\esc_mod .sig\\name"), "esc_mod .signame");
+        assert_eq!(
+            normalize_path("TOP.ibex_top.u_core.pc"),
+            "ibex_top.u_core.pc"
+        );
+        assert_eq!(
+            normalize_path("TOP.\\esc_mod .sig\\name"),
+            "esc_mod .signame"
+        );
         assert_eq!(normalize_path("tb.dut.clk"), "tb.dut.clk");
     }
 

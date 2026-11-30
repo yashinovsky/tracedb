@@ -184,8 +184,11 @@ pub async fn generate_and_verify_conformance(out_dir: &Path) -> Result<Conforman
         (0, BitVec4::zero(32)),
         (5_000, BitVec4::from_u64_planes(32, 0x0000_0042, 0)),
         (15_000, BitVec4::from_u64_planes(32, 0x0000_0043, 0)),
-        (fault_t, BitVec4::from_u64_planes(32, 0x0000_00FF, 0x0000_000F)), // bits 0..3 become X!
-        (32_000, BitVec4::zero(32)),                                       // cleared in epoch 3
+        (
+            fault_t,
+            BitVec4::from_u64_planes(32, 0x0000_00FF, 0x0000_000F),
+        ), // bits 0..3 become X!
+        (32_000, BitVec4::zero(32)), // cleared in epoch 3
     ];
 
     // sig 4: top.alu.tag70 (70b non-byte-aligned) — 2-state then X on top valid bit 69 in epoch 2
@@ -340,7 +343,10 @@ pub async fn generate_and_verify_conformance(out_dir: &Path) -> Result<Conforman
                     saw_tag70_masked = true;
                 }
                 if sig.signal_id == 5 && t == 25_000 {
-                    ensure!(bv.val_u64 == 0 && bv.xz_u64 == 0, "wide128 u64 lanes must be 0");
+                    ensure!(
+                        bv.val_u64 == 0 && bv.xz_u64 == 0,
+                        "wide128 u64 lanes must be 0"
+                    );
                     ensure!(sig.is_wide && bv.has_x, "wide128 must set has_x_wide=true");
                     saw_wide128_has_x_wide = true;
                 }
@@ -513,7 +519,10 @@ pub async fn generate_and_verify_conformance(out_dir: &Path) -> Result<Conforman
 
     // Narrow 4-state module 1: Z in epoch 0, X+Z in epoch 3
     let m1_e0 = find_row(1, 0)?;
-    ensure!(m1_e0.has_z && !m1_e0.has_x, "module 1 epoch 0 should have Z only: {m1_e0:?}");
+    ensure!(
+        m1_e0.has_z && !m1_e0.has_x,
+        "module 1 epoch 0 should have Z only: {m1_e0:?}"
+    );
     let m1_e3 = find_row(1, 3)?;
     ensure!(
         m1_e3.has_x && m1_e3.has_z && m1_e3.has_new_x,
@@ -522,10 +531,22 @@ pub async fn generate_and_verify_conformance(out_dir: &Path) -> Result<Conforman
     checks_passed += 1;
 
     // Multi-clock GCD tick_step & off-grid timestamp checks
-    ensure!(find_row(1, 0)?.tick_step == 1_000, "epoch 0 GCD tick_step != 1_000");
-    ensure!(find_row(1, 1)?.tick_step == 5_000, "epoch 1 GCD tick_step != 5_000");
-    ensure!(find_row(1, 2)?.tick_step == 1, "epoch 2 off-grid tick_step != 1");
-    ensure!(find_row(1, 3)?.tick_step == 2_000, "epoch 3 GCD tick_step != 2_000");
+    ensure!(
+        find_row(1, 0)?.tick_step == 1_000,
+        "epoch 0 GCD tick_step != 1_000"
+    );
+    ensure!(
+        find_row(1, 1)?.tick_step == 5_000,
+        "epoch 1 GCD tick_step != 5_000"
+    );
+    ensure!(
+        find_row(1, 2)?.tick_step == 1,
+        "epoch 2 off-grid tick_step != 1"
+    );
+    ensure!(
+        find_row(1, 3)?.tick_step == 2_000,
+        "epoch 3 GCD tick_step != 2_000"
+    );
     checks_passed += 1;
 
     Ok(ConformanceReport {

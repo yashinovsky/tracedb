@@ -5,9 +5,8 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use tracedb_core::bitvec4::BitVec4;
 use tracedb_core::writer::{
-    ChunkIndexRow, EventColumns, Manifest, ModEpochStats, VortexCompression,
-    build_vortex_strategy, chunk_index_to_batch, compute_tick_step, signals_to_batch,
-    write_vortex_batch,
+    ChunkIndexRow, EventColumns, Manifest, ModEpochStats, VortexCompression, build_vortex_strategy,
+    chunk_index_to_batch, compute_tick_step, signals_to_batch, write_vortex_batch,
 };
 use tracedb_core::{SCHEMA_VERSION, SPEC_VERSION, VORTEX_CRATE_VERSION};
 use tracedb_slang::parse_slang_ast_json;

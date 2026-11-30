@@ -53,7 +53,10 @@ impl SignalCatalog {
     }
 
     pub fn signal_records(&self) -> Vec<SignalRecord> {
-        self.signals.iter().map(CatalogSignal::to_signal_record).collect()
+        self.signals
+            .iter()
+            .map(CatalogSignal::to_signal_record)
+            .collect()
     }
 }
 

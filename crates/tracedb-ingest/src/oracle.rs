@@ -107,18 +107,18 @@ pub fn generate_probes(
         let sig = &catalog.signals[sig_idx];
 
         let target_t = match i % 10 {
-            0 => 0,                                                       // t = 0
-            1 => max_t,                                                   // end of trace
+            0 => 0,                                                         // t = 0
+            1 => max_t,                                                     // end of trace
             2 => (rng.random_range(0..num_epochs) * epoch_size).min(max_t), // exact epoch start
             3 => {
                 let e = rng.random_range(1..=num_epochs.max(1));
-                (e * epoch_size).saturating_sub(1).min(max_t)             // epoch_end - 1
+                (e * epoch_size).saturating_sub(1).min(max_t) // epoch_end - 1
             }
             4 => {
                 // Exact transition timestamp from time_table
                 tt[rng.random_range(0..tt.len())]
             }
-            _ => rng.random_range(0..=max_t),                             // arbitrary mid-epoch
+            _ => rng.random_range(0..=max_t), // arbitrary mid-epoch
         };
 
         let bv = eval_wellen_asof(&wave, sig.wellen_ref, sig.bit_width, target_t);
@@ -209,12 +209,8 @@ pub fn bench_wellen(
     let t_q2 = Instant::now();
     for _ in 0..5 {
         for s in &mod_sigs {
-            let _ = std::hint::black_box(eval_wellen_asof(
-                &wave,
-                s.wellen_ref,
-                s.bit_width,
-                target_t,
-            ));
+            let _ =
+                std::hint::black_box(eval_wellen_asof(&wave, s.wellen_ref, s.bit_width, target_t));
         }
     }
     let q2_asof_module_ms = (t_q2.elapsed().as_secs_f64() * 1000.0) / 5.0;
@@ -261,7 +257,10 @@ pub fn bench_wellen(
     let mut stall_intervals = 0u64;
     let mut stalled_ticks = 0u64;
     if let (Some(sv), Some(sr)) = (sig_valid, sig_ready)
-        && let (Some(wv), Some(wr)) = (wave.get_signal(sv.wellen_ref), wave.get_signal(sr.wellen_ref))
+        && let (Some(wv), Some(wr)) = (
+            wave.get_signal(sv.wellen_ref),
+            wave.get_signal(sr.wellen_ref),
+        )
     {
         let mut grid: std::collections::BTreeMap<u64, (Option<BitVec4>, Option<BitVec4>)> =
             std::collections::BTreeMap::new();
